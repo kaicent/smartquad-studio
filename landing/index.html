@@ -1,1098 +1,597 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SmartQuad Studio — GPU-Accelerated Adaptive Quad Remesher &amp; PBR Baker</title>
-  <meta
-    name="description"
-    content="Standalone GPU-accelerated quad remesher built for organic sculpts, 3D scans, and hard-surface CAD. Automatic shape detection, specialized solvers, 3D loop painting, X-symmetry, and built-in 4K PBR baking."
-  />
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SmartQuad Studio — Precision CAD &amp; Quad Remesher</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            ground: '#F5F4EF',
+            surface: '#FFFFFF',
+            'surface-alt': '#EAE8E1',
+            'surface-dark': '#141517',
+            ink: '#141517',
+            'ink-muted': '#52555A',
+            'ink-dim': '#55595F',
+            'on-dark': '#F5F4EF',
+            'on-dark-muted': '#A6A8AD',
+            accent: '#B92B15',
+            'accent-bright': '#F9735B',
+            'on-accent': '#FFFFFF',
+            cobalt: '#1D4ED8',
+            'on-cobalt': '#FFFFFF',
+            rule: '#D4D1C7',
+            'rule-dark': '#2C2E33'
+          },
+          fontFamily: {
+            headline: ['"Space Grotesk"', 'sans-serif'],
+            body: ['"IBM Plex Sans"', 'sans-serif'],
+            mono: ['"IBM Plex Mono"', 'monospace']
+          },
+          fontSize: {
+            'display-xl': ['3.5rem', { lineHeight: '1.04', letterSpacing: '-0.03em', fontWeight: '700' }],
+            'display-lg': ['2.5rem', { lineHeight: '1.1', letterSpacing: '-0.025em', fontWeight: '700' }],
+            'headline-md': ['1.625rem', { lineHeight: '1.2', letterSpacing: '-0.02em', fontWeight: '700' }],
+            'title-sm': ['1.125rem', { lineHeight: '1.3', letterSpacing: '-0.01em', fontWeight: '600' }],
+            'body-lg': ['1.0625rem', { lineHeight: '1.6' }],
+            'body-md': ['0.9375rem', { lineHeight: '1.55' }],
+            'label-sm': ['0.75rem', { lineHeight: '1.2', letterSpacing: '0.08em', fontWeight: '600' }],
+            'mono-sm': ['0.8125rem', { lineHeight: '1.4' }]
+          },
+          borderRadius: {
+            none: '0px',
+            sm: '4px',
+            md: '8px',
+            lg: '12px',
+            full: '9999px'
+          }
+        }
+      }
+    };
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
   <style>
-    :root {
-      --bg: #070b12;
-      --bg-card: rgba(15, 23, 38, 0.8);
-      --border: rgba(148, 163, 184, 0.14);
-      --border-bright: rgba(6, 182, 212, 0.42);
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --dim: #64748b;
-      --cyan: #06b6d4;
-      --emerald: #10b981;
-      --violet: #8b5cf6;
-      --amber: #f59e0b;
-      --pink: #ec4899;
-      --radius: 14px;
-      --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      --mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, monospace;
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
     }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; }
-    body {
-      font-family: var(--font);
-      background-color: var(--bg);
-      color: var(--text);
-      line-height: 1.6;
-      overflow-x: hidden;
+    [hidden] { display: none !important; }
+    .drafting-grid {
       background-image:
-        radial-gradient(ellipse 80% 50% at 50% -15%, rgba(6, 182, 212, 0.16), transparent),
-        radial-gradient(ellipse 55% 40% at 88% 22%, rgba(139, 92, 246, 0.11), transparent),
-        linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
-      background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
-    }
-
-    a { color: inherit; text-decoration: none; }
-    img { max-width: 100%; display: block; }
-
-    .container {
-      max-width: 1220px;
-      margin: 0 auto;
-      padding: 0 24px;
-    }
-
-    /* NAV */
-    nav {
-      position: sticky;
-      top: 0;
-      z-index: 50;
-      backdrop-filter: blur(16px);
-      background: rgba(7, 11, 18, 0.8);
-      border-bottom: 1px solid var(--border);
-    }
-    .nav-inner {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      height: 68px;
-      gap: 20px;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 11px;
-      font-weight: 800;
-      font-size: 17px;
-      letter-spacing: -0.02em;
-    }
-    .brand-mark {
-      width: 34px;
-      height: 34px;
-      border-radius: 9px;
-      background: linear-gradient(135deg, #06b6d4, #2563eb);
-      display: grid;
-      place-items: center;
-      box-shadow: 0 0 20px rgba(6, 182, 212, 0.35);
-    }
-    .brand-pill {
-      font-family: var(--mono);
-      font-size: 10px;
-      font-weight: 700;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: rgba(6, 182, 212, 0.14);
-      border: 1px solid rgba(6, 182, 212, 0.35);
-      color: var(--cyan);
-      letter-spacing: 0.06em;
-    }
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 26px;
-      font-size: 14px;
-      color: var(--muted);
-    }
-    .nav-links a:hover { color: var(--text); }
-
-    /* BUTTONS */
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: 11px 22px;
-      border-radius: 10px;
-      font-weight: 600;
-      font-size: 14px;
-      cursor: pointer;
-      border: 1px solid transparent;
-      transition: transform 0.16s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease;
-    }
-    .btn:hover { transform: translateY(-1px); }
-    .btn-primary {
-      background: linear-gradient(135deg, #06b6d4, #0284c7);
-      color: #fff;
-      box-shadow: 0 6px 24px rgba(6, 182, 212, 0.32);
-    }
-    .btn-primary:hover { box-shadow: 0 10px 30px rgba(6, 182, 212, 0.48); }
-    .btn-secondary {
-      background: rgba(30, 41, 59, 0.65);
-      border-color: var(--border);
-      color: var(--text);
-    }
-    .btn-secondary:hover { border-color: var(--border-bright); background: rgba(30, 41, 59, 0.92); }
-    .btn-sm { padding: 8px 15px; font-size: 13px; }
-
-    /* HERO */
-    .hero { padding: 78px 0 64px; text-align: center; }
-    .eyebrow {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 14px;
-      border-radius: 999px;
-      background: rgba(16, 185, 129, 0.1);
-      border: 1px solid rgba(16, 185, 129, 0.3);
-      color: #34d399;
-      font-size: 12.5px;
-      font-weight: 600;
-      margin-bottom: 22px;
-    }
-    .pulse-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: #10b981;
-      box-shadow: 0 0 10px #10b981;
-    }
-    h1 {
-      font-size: clamp(2.4rem, 5.2vw, 4.15rem);
-      font-weight: 850;
-      line-height: 1.07;
-      letter-spacing: -0.035em;
-      max-width: 920px;
-      margin: 0 auto 20px;
-    }
-    .grad-text {
-      background: linear-gradient(125deg, #38bdf8 0%, #06b6d4 45%, #34d399 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-    .hero-sub {
-      font-size: clamp(1rem, 1.5vw, 1.18rem);
-      color: var(--muted);
-      max-width: 720px;
-      margin: 0 auto 32px;
-    }
-    .hero-actions {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 12px;
-      margin-bottom: 26px;
-    }
-    .os-strip {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 18px;
-      font-size: 12.5px;
-      color: var(--dim);
-      margin-bottom: 44px;
-    }
-
-    /* HERO SHOWCASE */
-    .showcase-shell {
-      position: relative;
-      border-radius: 18px;
-      border: 1px solid var(--border-bright);
-      background: #090e18;
-      padding: 12px;
-      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.72), 0 0 60px rgba(6, 182, 212, 0.12);
-    }
-    .showcase-tabs {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      justify-content: center;
-      margin-bottom: 12px;
-    }
-    .showcase-tab {
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid var(--border);
-      color: var(--muted);
-      padding: 7px 14px;
-      border-radius: 9px;
-      font-size: 12.5px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.16s ease;
-    }
-    .showcase-tab:hover { color: var(--text); border-color: rgba(148, 163, 184, 0.35); }
-    .showcase-tab.active {
-      background: rgba(6, 182, 212, 0.18);
-      border-color: var(--cyan);
-      color: #fff;
-      box-shadow: 0 0 18px rgba(6, 182, 212, 0.22);
-    }
-    .showcase-frame {
-      position: relative;
-      border-radius: 12px;
-      overflow: hidden;
-      background: #060910;
-      aspect-ratio: 16 / 10;
-    }
-    .showcase-frame img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      transition: opacity 0.22s ease;
-    }
-    .showcase-caption {
-      position: absolute;
-      left: 16px;
-      bottom: 16px;
-      right: 16px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 11px 16px;
-      border-radius: 11px;
-      background: rgba(7, 11, 18, 0.86);
-      backdrop-filter: blur(12px);
-      border: 1px solid var(--border);
-      text-align: left;
-      font-size: 13px;
-    }
-    .showcase-caption strong { color: #fff; }
-    .showcase-caption .cap-badge {
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--cyan);
-      background: rgba(6, 182, 212, 0.12);
-      border: 1px solid rgba(6, 182, 212, 0.3);
-      padding: 3px 9px;
-      border-radius: 999px;
-    }
-
-    /* ART-DIRECTED CROPPED VIEWPORT FRAMES */
-    .crop-frame {
-      position: relative;
-      overflow: hidden;
-      background: #060910;
-      border-radius: 13px;
-      border: 1px solid var(--border);
-      aspect-ratio: 16 / 10;
-    }
-    .crop-frame.tall { aspect-ratio: 4 / 3; }
-    .crop-frame img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      transition: transform 0.5s ease;
-    }
-    .crop-napoleon-wire { transform: scale(1.62); transform-origin: 41% 45%; }
-    .crop-napoleon-shape { transform: scale(1.58); transform-origin: 38% 38%; }
-    .crop-napoleon-heat { transform: scale(1.52); transform-origin: 39% 46%; }
-    .crop-napoleon-pbr { transform: scale(1.60); transform-origin: 39% 38%; }
-    .crop-waterpump { transform: scale(1.42); transform-origin: 37% 52%; }
-    .crop-frame:hover .crop-napoleon-wire { transform: scale(1.68); }
-    .crop-frame:hover .crop-napoleon-shape { transform: scale(1.64); }
-    .crop-frame:hover .crop-napoleon-heat { transform: scale(1.58); }
-    .crop-frame:hover .crop-napoleon-pbr { transform: scale(1.66); }
-    .crop-frame:hover .crop-waterpump { transform: scale(1.48); }
-
-    .crop-label {
-      position: absolute;
-      left: 12px;
-      bottom: 12px;
-      padding: 5px 11px;
-      border-radius: 8px;
-      font-size: 11.5px;
-      font-weight: 600;
-      background: rgba(7, 11, 18, 0.82);
-      backdrop-filter: blur(8px);
-      border: 1px solid rgba(148, 163, 184, 0.22);
-      color: #e2e8f0;
-    }
-
-    /* METRICS */
-    .metrics {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 16px;
-      margin: 48px 0 24px;
-    }
-    .metric-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 22px 18px;
-      text-align: center;
-    }
-    .metric-val {
-      font-size: 28px;
-      font-weight: 800;
-      letter-spacing: -0.02em;
-      color: #fff;
-    }
-    .metric-val span { color: var(--cyan); }
-    .metric-lbl { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
-
-    /* SECTIONS */
-    section { padding: 84px 0; }
-    .section-head {
-      text-align: center;
-      max-width: 740px;
-      margin: 0 auto 48px;
-    }
-    .section-kicker {
-      font-family: var(--mono);
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      color: var(--cyan);
-      margin-bottom: 10px;
-    }
-    .section-head h2 {
-      font-size: clamp(1.8rem, 3.2vw, 2.65rem);
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      line-height: 1.15;
-      margin-bottom: 14px;
-    }
-    .section-head p { color: var(--muted); font-size: 16px; }
-
-    /* GRIDS & CARDS */
-    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
-    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; }
-    .card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 26px;
-      transition: border-color 0.2s ease, transform 0.2s ease;
-    }
-    .card:hover { border-color: var(--border-bright); transform: translateY(-2px); }
-    .card-icon {
-      width: 42px;
-      height: 42px;
-      border-radius: 11px;
-      display: grid;
-      place-items: center;
-      margin-bottom: 16px;
-      font-size: 19px;
-      background: rgba(6, 182, 212, 0.12);
-      border: 1px solid rgba(6, 182, 212, 0.28);
-      color: var(--cyan);
-    }
-    .card-icon.emerald { background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.3); color: var(--emerald); }
-    .card-icon.violet { background: rgba(139, 92, 246, 0.12); border-color: rgba(139, 92, 246, 0.3); color: var(--violet); }
-    .card-icon.amber { background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.3); color: var(--amber); }
-    .card-icon.pink { background: rgba(236, 72, 153, 0.12); border-color: rgba(236, 72, 153, 0.3); color: var(--pink); }
-    .card h3 { font-size: 18px; font-weight: 700; margin-bottom: 8px; letter-spacing: -0.015em; }
-    .card p { font-size: 14.5px; color: var(--muted); }
-    .tag-row { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
-    .tag {
-      font-family: var(--mono);
-      font-size: 11px;
-      padding: 3px 8px;
-      border-radius: 6px;
-      background: rgba(148, 163, 184, 0.08);
-      border: 1px solid var(--border);
-      color: #cbd5e1;
-    }
-
-    /* SPLIT FEATURE BAND */
-    .split-band {
-      display: grid;
-      grid-template-columns: 1.05fr 1fr;
-      gap: 36px;
-      align-items: center;
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      padding: 32px;
-    }
-    .split-band.reverse { grid-template-columns: 1fr 1.05fr; }
-    .check-list {
-      list-style: none;
-      margin-top: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 11px;
-    }
-    .check-list li {
-      display: flex;
-      align-items: flex-start;
-      gap: 10px;
-      font-size: 14.5px;
-      color: #cbd5e1;
-    }
-    .check-list .ck { color: var(--emerald); font-weight: 800; flex-shrink: 0; margin-top: 1px; }
-
-    /* SOLVER CARDS */
-    .solver-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
-    .solver-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 24px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .solver-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-    .solver-badge {
-      font-family: var(--mono);
-      font-size: 11px;
-      font-weight: 700;
-      padding: 3px 9px;
-      border-radius: 999px;
-      background: rgba(6, 182, 212, 0.15);
-      color: var(--cyan);
-      border: 1px solid rgba(6, 182, 212, 0.35);
-    }
-    .solver-badge.em { background: rgba(16, 185, 129, 0.14); color: #34d399; border-color: rgba(16, 185, 129, 0.35); }
-    .solver-badge.vi { background: rgba(139, 92, 246, 0.15); color: #c4b5fd; border-color: rgba(139, 92, 246, 0.35); }
-    .solver-badge.am { background: rgba(245, 158, 11, 0.15); color: #fcd34d; border-color: rgba(245, 158, 11, 0.35); }
-    .solver-best {
-      font-size: 12.5px;
-      color: #cbd5e1;
-      padding-top: 8px;
-      border-top: 1px solid var(--border);
-      margin-top: auto;
-    }
-    .solver-best strong { color: var(--cyan); }
-
-    /* COMPARE CARDS */
-    .compare-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-    }
-    .compare-card .crop-frame { border: none; border-radius: 0; border-bottom: 1px solid var(--border); }
-    .compare-body { padding: 24px; }
-
-    /* PBR CHANNELS */
-    .pbr-channels {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 14px;
-      margin-top: 28px;
-    }
-    .pbr-pill {
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 16px 14px;
-      text-align: center;
-    }
-    .pbr-swatch {
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
-      margin: 0 auto 10px;
-      border: 1px solid rgba(255, 255, 255, 0.15);
-    }
-    .pbr-pill h4 { font-size: 14px; margin-bottom: 4px; }
-    .pbr-pill p { font-size: 12px; color: var(--muted); }
-
-    /* FORMATS */
-    .format-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-    .format-box {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 22px 18px;
-      text-align: center;
-    }
-    .format-ext { font-family: var(--mono); font-size: 20px; font-weight: 800; color: var(--cyan); margin-bottom: 6px; }
-    .format-box p { font-size: 13px; color: var(--muted); }
-
-    /* DOWNLOADS */
-    .dl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
-    .dl-card {
-      background: linear-gradient(180deg, rgba(16, 24, 39, 0.92), rgba(10, 15, 26, 0.96));
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 28px 24px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .dl-card.featured {
-      border-color: var(--border-bright);
-      box-shadow: 0 0 40px rgba(6, 182, 212, 0.14);
-    }
-    .dl-os { font-size: 20px; font-weight: 800; }
-    .dl-meta { font-family: var(--mono); font-size: 12px; color: var(--cyan); }
-    .dl-desc { font-size: 13.5px; color: var(--muted); margin-bottom: 8px; }
-    .dl-note {
-      font-size: 12px;
-      color: var(--dim);
-      background: rgba(15, 23, 42, 0.7);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 9px 12px;
-    }
-
-    footer {
-      border-top: 1px solid var(--border);
-      padding: 40px 0 56px;
-      color: var(--dim);
-      font-size: 13.5px;
-      text-align: center;
-    }
-    footer strong { color: var(--text); }
-
-    @media (max-width: 960px) {
-      .metrics, .grid-3, .dl-grid, .format-strip { grid-template-columns: repeat(2, 1fr); }
-      .grid-2, .solver-grid, .split-band, .split-band.reverse { grid-template-columns: 1fr; }
-      .pbr-channels { grid-template-columns: repeat(2, 1fr); }
-      .nav-links { display: none; }
-    }
-    @media (max-width: 600px) {
-      .metrics, .grid-3, .dl-grid, .format-strip, .pbr-channels { grid-template-columns: 1fr; }
+        linear-gradient(to right, rgba(20, 21, 23, 0.045) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(20, 21, 23, 0.045) 1px, transparent 1px);
+      background-size: 40px 40px;
     }
   </style>
 </head>
-<body>
-  <!-- NAVIGATION -->
-  <nav>
-    <div class="container nav-inner">
-      <a href="#top" class="brand">
-        <span class="brand-mark">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2">
-            <rect x="3" y="3" width="8" height="8" rx="1.5"/>
-            <rect x="13" y="3" width="8" height="8" rx="1.5"/>
-            <rect x="3" y="13" width="8" height="8" rx="1.5"/>
-            <rect x="13" y="13" width="8" height="8" rx="1.5"/>
-          </svg>
-        </span>
-        SmartQuad Studio
-        <span class="brand-pill">DESKTOP APP</span>
-      </a>
-      <div class="nav-links">
-        <a href="#detections">Auto Detection</a>
-        <a href="#gpu">GPU Speed</a>
-        <a href="#solvers">Solvers</a>
-        <a href="#organic-cad">Organic &amp; CAD</a>
-        <a href="#pbr">PBR Baker</a>
-        <a href="#workflow">Symmetry &amp; Paint</a>
-        <a href="#io">Import / Export</a>
-      </div>
-      <a href="#download" class="btn btn-primary btn-sm">Download v1.0</a>
-    </div>
-  </nav>
+<body class="bg-ground text-ink font-body antialiased selection:bg-accent selection:text-on-accent">
+  <div class="min-h-[1024px] flex flex-col drafting-grid" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- TOP UTILITY & NAVIGATION BAR -->
+    <header class="sticky top-0 z-40 bg-ground border-b border-rule">
+      <div class="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-6">
+        <a href="#top" class="flex items-center gap-3 shrink-0">
+          <span class="w-8 h-8 rounded-sm bg-ink text-on-dark flex items-center justify-center">
+            <span class="material-symbols-outlined text-title-sm">grid_4x4</span>
+          </span>
+          <span class="font-headline font-bold text-title-sm tracking-tight text-ink">SmartQuad Studio</span>
+          <span class="font-mono text-label-sm px-2 py-0.5 rounded-sm bg-surface-alt border border-rule text-ink-muted">v1.0 RUST</span>
+        </a>
 
-  <!-- HERO -->
-  <header id="top" class="hero">
-    <div class="container">
-      <div class="eyebrow">
-        <span class="pulse-dot"></span>
-        Standalone Desktop Remesher • GPU Hardware Accelerated • Zero Cloud Dependency
-      </div>
-      <h1>
-        Clean Pure-Quad Topology.<br />
-        <span class="grad-text">Built for Sculpts, Scans &amp; CAD.</span>
-      </h1>
-      <p class="hero-sub">
-        SmartQuad Studio turns dense, multi-million-polygon 3D scans, organic characters, and sharp mechanical parts
-        into <strong>100% pure-quad, production-ready meshes</strong> — complete with automatic shape recognition,
-        purpose-built solvers, interactive 3D loop painting, X-symmetry, and built-in 4K PBR texture baking.
-      </p>
-      <div class="hero-actions">
-        <a href="#download" class="btn btn-primary">Download SmartQuad Studio</a>
-        <a href="#solvers" class="btn btn-secondary">See What It Can Do</a>
-      </div>
-      <div class="os-strip">
-        <span>◆ Windows (x64)</span>
-        <span>◆ macOS (Apple Silicon &amp; Intel)</span>
-        <span>◆ Linux (.AppImage &amp; .deb)</span>
-        <span>◆ 100% Local &amp; Offline</span>
-      </div>
+        <nav class="hidden lg:flex items-center gap-7 text-body-md font-medium text-ink-muted">
+          <a href="#intelligence" class="hover:text-ink transition-colors">Intelligence</a>
+          <a href="#solvers" class="hover:text-ink transition-colors">Solvers</a>
+          <a href="#comparison" class="hover:text-ink transition-colors">Organic &amp; CAD</a>
+          <a href="#pbr" class="hover:text-ink transition-colors">PBR Baker</a>
+          <a href="#pipeline" class="hover:text-ink transition-colors">Pipeline</a>
+        </nav>
 
-      <!-- INTERACTIVE SHOWCASE -->
-      <div class="showcase-shell">
-        <div class="showcase-tabs" id="showcaseTabs">
-          <button class="showcase-tab active" data-img="images/napoleon-wireframe.jpg" data-title="Adaptive Pure-Quad Topology" data-desc="Dense quads capture fine sculptural folds while flat bases automatically stay ultra-lightweight — 100% pure quads with 4K PBR." data-badge="2.24M → 100.0% Quads">
-            ✦ Adaptive Quads
-          </button>
-          <button class="showcase-tab" data-img="images/waterpump-wireframe.jpg" data-title="Complex Mechanical &amp; Industrial Assemblies" data-desc="1.29M cast water pump remeshed into clean, watertight quads with crisp bosses, hose necks, and mounting flanges." data-badge="1.29M Scan • Watertight">
-            Mechanical CAD
-          </button>
-          <button class="showcase-tab" data-img="images/napoleon-shapefit.jpg" data-title="Automatic Shape Recognition" data-desc="Automatically identifies structural forms, cylinders, spheres, and flat surfaces to guide cleaner quad flow with zero manual setup." data-badge="Auto Shape Fit • 4K PBR">
-            Auto Shape Fit
-          </button>
-          <button class="showcase-tab" data-img="images/napoleon-heatmap.jpg" data-title="Real-Time Curvature &amp; Feature Preview" data-desc="Visualize fine ridges, creases, and structural loops across millions of polygons before running your remesh." data-badge="Live Feature Map">
-            Feature Heatmap
-          </button>
-          <button class="showcase-tab" data-img="images/napoleon-ribbons.jpg" data-title="High-Resolution Textures &amp; PBR Baking" data-desc="Works seamlessly with 8K source textures and bakes crisp Albedo, Normal, and Ambient Occlusion maps straight onto your new topology." data-badge="8K Source • PBR Baker">
-            PBR &amp; Textures
-          </button>
-        </div>
-
-        <div class="showcase-frame">
-          <img id="showcaseImg" src="images/napoleon-wireframe.jpg" alt="SmartQuad Studio Adaptive Pure-Quad Showcase" />
-          <div class="showcase-caption">
-            <div>
-              <strong id="showcaseTitle">Adaptive Pure-Quad Topology</strong>
-              <span style="color: var(--muted); margin-left: 8px;" id="showcaseDesc">
-                Dense quads capture fine sculptural folds while flat bases automatically stay ultra-lightweight — 100% pure quads with 4K PBR.
-              </span>
-            </div>
-            <span class="cap-badge" id="showcaseBadge">2.24M → 100.0% Quads</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- KEY METRICS -->
-      <div class="metrics">
-        <div class="metric-card">
-          <div class="metric-val">100<span>.0%</span></div>
-          <div class="metric-lbl">Pure Quads — Ready for SubD, Rigging &amp; Games</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-val">6M<span>+</span></div>
-          <div class="metric-lbl">Full-Detail Polygons Handled Smoothly on Desktop</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-val">&lt;1<span>s</span></div>
-          <div class="metric-lbl">Sub-Second Drafts &amp; GPU-Accelerated Remeshing</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-val">4<span>K</span></div>
-          <div class="metric-lbl">One-Click High-to-Low PBR Map Baking</div>
-        </div>
-      </div>
-    </div>
-  </header>
-
-  <!-- AUTOMATIC DETECTIONS -->
-  <section id="detections">
-    <div class="container">
-      <div class="section-head">
-        <div class="section-kicker">Automatic Intelligence</div>
-        <h2>Detects Your Model's Structure Automatically</h2>
-        <p>
-          Drop in any asset and SmartQuad Studio immediately recognizes its geometry, style, and key structural edges —
-          so you spend time creating instead of wrestling with technical settings.
-        </p>
-      </div>
-
-      <div class="split-band" style="margin-bottom: 24px;">
-        <div>
-          <h3 style="font-size: 24px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 12px;">
-            See Exactly What the Engine Sees
-          </h3>
-          <p style="color: var(--muted); font-size: 15px;">
-            Toggle live visual previews to inspect detected flat surfaces, tubes, rounded forms, creases, and
-            structural guide loops directly on your full-resolution model before remeshing.
-          </p>
-          <ul class="check-list">
-            <li><span class="ck">✓</span> <strong>Automatic Surface &amp; Shape Detection:</strong> Finds flat walls, machined flanges, cylinders, tapered pipes, and rounded domes at any 3D angle.</li>
-            <li><span class="ck">✓</span> <strong>Automatic Mesh Style Detection:</strong> Recognizes Hard-Surface CAD, Organic Sculpts, Hybrid assets, and Open Shells to pick ideal defaults automatically.</li>
-            <li><span class="ck">✓</span> <strong>Smart Orientation Alignment:</strong> Automatically aligns quad flow to rotated or off-axis mechanical parts.</li>
-            <li><span class="ck">✓</span> <strong>Built-In Mesh Health &amp; Pole Inspector:</strong> Spot open borders, scan errors, and irregular vertices at a glance, with optional automatic scan healing.</li>
-          </ul>
-        </div>
-        <div class="crop-frame tall">
-          <img class="crop-napoleon-shape" src="images/napoleon-shapefit.jpg" alt="Close-up of Automatic Shape Fit on Napoleon Statue" />
-          <span class="crop-label">Automatic Shape Fit &amp; Guide Rings</span>
-        </div>
-      </div>
-
-      <div class="grid-3">
-        <div class="card">
-          <div class="card-icon">⬡</div>
-          <h3>Flat Walls &amp; Sharp Corners</h3>
-          <p>Recognizes planar regions and crisp edges so flat surfaces stay dead-flat and sharp mechanical corners never melt into soft pillows.</p>
-          <div class="tag-row"><span class="tag">Zero Corner Rounding</span><span class="tag">Minimal Flats</span></div>
-        </div>
-        <div class="card">
-          <div class="card-icon emerald">◎</div>
-          <h3>Cylinders, Tubes &amp; Bosses</h3>
-          <p>Detects pipes, hose necks, bolt bosses, and tapered tubes regardless of orientation and guides clean ring loops around them.</p>
-          <div class="tag-row"><span class="tag">Any Orientation</span><span class="tag">Ring Flow Guides</span></div>
-        </div>
-        <div class="card">
-          <div class="card-icon pink">〰</div>
-          <h3>Crease &amp; Curvature Maps</h3>
-          <p>Highlights ridges, valleys, and steep detail zones in real time so quads concentrate where silhouette and surface detail actually matter.</p>
-          <div class="tag-row"><span class="tag">Live Heatmap</span><span class="tag">Curvature Adaptive</span></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- GPU ACCELERATION -->
-  <section id="gpu">
-    <div class="container">
-      <div class="split-band reverse">
-        <div class="crop-frame tall">
-          <img class="crop-napoleon-heat" src="images/napoleon-heatmap.jpg" alt="Close-up of Real-Time Full-Detail Curvature Heatmap on 2.24M Statue" />
-          <span class="crop-label">2.24M Polygons • 100% Full-Detail GPU Viewport</span>
-        </div>
-        <div>
-          <div class="section-kicker">GPU Hardware Acceleration</div>
-          <h2 style="font-size: clamp(1.7rem, 3vw, 2.35rem); font-weight: 800; letter-spacing: -0.03em; margin-bottom: 14px;">
-            Built for Multi-Million-Poly Assets Without the Wait
-          </h2>
-          <p style="color: var(--muted); font-size: 15px;">
-            SmartQuad Studio harnesses your graphics card for heavy surface queries and detail snapping, delivering
-            fluid viewport interaction and rapid remesh turnaround even on massive raw 3D scans.
-          </p>
-          <ul class="check-list">
-            <li><span class="ck">✓</span> <strong>Automatic Discrete GPU Support:</strong> Detects and uses your dedicated NVIDIA, AMD, or Apple Silicon GPU automatically with a 1-click GPU/CPU toggle in the header.</li>
-            <li><span class="ck">✓</span> <strong>Multi-Core CPU Acceleration:</strong> Seamless fallback across all CPU cores when working on laptops or systems without a discrete GPU.</li>
-            <li><span class="ck">✓</span> <strong>Always 100% Full Detail:</strong> Inspect your actual high-res model immediately upon import — no blurry viewport stand-ins.</li>
-            <li><span class="ck">✓</span> <strong>Fast Draft Mode:</strong> Preview topology changes in a fraction of a second before committing to a final high-res pass.</li>
-          </ul>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- SOLVERS & METHODS -->
-  <section id="solvers">
-    <div class="container">
-      <div class="section-head">
-        <div class="section-kicker">Purpose-Built Workflows</div>
-        <h2>Specialized Solvers &amp; Modes for Every Job</h2>
-        <p>
-          One-size-fits-all remeshers fail when you switch from a character bust to a CAD bracket.
-          Choose the exact workflow and solver tailored to your asset.
-        </p>
-      </div>
-
-      <!-- 4 SOLVERS -->
-      <div class="solver-grid" style="margin-bottom: 32px;">
-        <div class="solver-card">
-          <div class="solver-top">
-            <h3>Smart Auto Solver</h3>
-            <span class="solver-badge">DEFAULT</span>
-          </div>
-          <p style="color: var(--muted); font-size: 14px;">
-            Automatically selects fresh orthogonal quad topology for organic sculpts and dense scans while keeping
-            sharp-edged CAD assemblies crisp and exact.
-          </p>
-          <div class="solver-best"><strong>Ideal for:</strong> Fast, reliable one-click results on almost any mesh.</div>
-        </div>
-
-        <div class="solver-card">
-          <div class="solver-top">
-            <h3>Fresh Orthogonal Quads</h3>
-            <span class="solver-badge em">CLEAN FLOW</span>
-          </div>
-          <p style="color: var(--muted); font-size: 14px;">
-            Rebuilds brand-new, sweeping quad grids from scratch with clean spacing and gap-aware protection around
-            narrow features like mouths, ears, and cutouts.
-          </p>
-          <div class="solver-best"><strong>Ideal for:</strong> Characters, statues, props &amp; animation-ready topology.</div>
-        </div>
-
-        <div class="solver-card">
-          <div class="solver-top">
-            <h3>Direct Feature-Exact</h3>
-            <span class="solver-badge vi">ZERO BRIDGING</span>
-          </div>
-          <p style="color: var(--muted); font-size: 14px;">
-            Preserves razor-sharp 90° edges, thin extrusions, and tight crevices without ever bridging narrow gaps or
-            softening silhouettes.
-          </p>
-          <div class="solver-best"><strong>Ideal for:</strong> Hard-surface CAD, thin details &amp; tight organic cavities.</div>
-        </div>
-
-        <div class="solver-card">
-          <div class="solver-top">
-            <h3>Solid-Wrap Rescue</h3>
-            <span class="solver-badge am">SCAN RESCUE</span>
-          </div>
-          <p style="color: var(--muted); font-size: 14px;">
-            Turns broken, messy, self-intersecting, or multi-shell raw photogrammetry scans into a single clean,
-            watertight pure-quad solid.
-          </p>
-          <div class="solver-best"><strong>Ideal for:</strong> Raw 3D scans, 3D-print prep &amp; damaged mesh imports.</div>
-        </div>
-      </div>
-
-      <!-- 5 METHODS -->
-      <div class="grid-3">
-        <div class="card">
-          <h3>✦ Smart Auto (Shape-Guided)</h3>
-          <p>Zero-tuning workflow that combines automatic shape recognition, smart orientation alignment, and adaptive curve refinement.</p>
-        </div>
-        <div class="card">
-          <h3>✦ Minimum Auto (Zero-Waste)</h3>
-          <p>Automatically strips flat surfaces down to the lowest possible quad count (4-vertex flats) while letting you dial both <strong>Target Faces</strong> and a strict <strong>Max Face Cap</strong>.</p>
-        </div>
-        <div class="card">
-          <h3>1. Adaptive 3-to-1</h3>
-          <p>Keeps flat zones coarse and lightweight while cleanly stepping up density only in high-curvature detail areas — 100% quads throughout.</p>
-        </div>
-        <div class="card">
-          <h3>2. Ribbon-First</h3>
-          <p>Builds clean edge ribbons along major creases and custom painted guides while pushing irregular poles into flat, quiet areas.</p>
-        </div>
-        <div class="card">
-          <h3>3. Normal Patches</h3>
-          <p>Groups smooth surfaces into clean structural panels with crisp border loops and optional curved-region refinement.</p>
-        </div>
-        <div class="card">
-          <h3>✦ Live Detail &amp; Relax</h3>
-          <p>Fine-tune surface smoothness, crisp detail projection, border pinning, and micro-detail subdivision levels interactively after remeshing.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ORGANIC & HARD-SURFACE COMPARISON (WITH CROPPED CLOSE-UPS) -->
-  <section id="organic-cad">
-    <div class="container">
-      <div class="section-head">
-        <div class="section-kicker">Organic &amp; Hard-Surface Mastery</div>
-        <h2>One Tool for Both Worlds</h2>
-        <p>
-          Whether you are retopologizing a 2M-polygon historical statue or optimizing a complex mechanical casting,
-          SmartQuad Studio adapts its quad distribution to the shape in front of you.
-        </p>
-      </div>
-
-      <div class="grid-2">
-        <div class="compare-card">
-          <div class="crop-frame">
-            <img class="crop-napoleon-wire" src="images/napoleon-wireframe.jpg" alt="Close-up of Adaptive Quad Wireframe on Napoleon Statue" />
-            <span class="crop-label">Adaptive Organic Quads • Dense Detail, Coarse Flats</span>
-          </div>
-          <div class="compare-body">
-            <span class="solver-badge em" style="display:inline-block; margin-bottom:10px;">ORGANIC SCULPTS &amp; STATUES</span>
-            <h3>Smooth Flow Where It Curves, Zero Waste Where It's Flat</h3>
-            <p style="color: var(--muted); font-size: 14.5px; margin-top: 8px;">
-              Concentrates clean quad loops around facial anatomy, drapery folds, and musculature while automatically
-              using large, efficient quads across flat bases and broad flanks — keeping tight crevices open and clean.
-            </p>
-          </div>
-        </div>
-
-        <div class="compare-card">
-          <div class="crop-frame">
-            <img class="crop-waterpump" src="images/waterpump-wireframe.jpg" alt="Close-up of Pure-Quad Remeshed Water Pump Assembly" />
-            <span class="crop-label">Industrial Water Pump • 100% Pure Quads</span>
-          </div>
-          <div class="compare-body">
-            <span class="solver-badge" style="display:inline-block; margin-bottom:10px;">HARD-SURFACE &amp; MECHANICAL CAD</span>
-            <h3>Crisp Flanges, Cylindrical Necks &amp; Sharp Corners</h3>
-            <p style="color: var(--muted); font-size: 14.5px; margin-top: 8px;">
-              Preserves mechanical tolerances, cylindrical bosses, mounting faces, and thin structural ribs — delivering
-              clean, watertight quads ready for shading, beveling, texturing, and real-time engines.
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- HIGH-TO-LOW PBR BAKER -->
-  <section id="pbr">
-    <div class="container">
-      <div class="split-band">
-        <div>
-          <div class="section-kicker">Integrated UV &amp; PBR Texture Suite</div>
-          <h2 style="font-size: clamp(1.7rem, 3vw, 2.35rem); font-weight: 800; letter-spacing: -0.03em; margin-bottom: 14px;">
-            Preserve Original Textures or Bake Full 4K PBR Maps
-          </h2>
-          <p style="color: var(--muted); font-size: 15px;">
-            Keep your high-res look on a fraction of the polygons. Reuse existing UV textures immediately, or
-            generate a fresh UV layout and bake complete High-to-Low PBR texture maps without switching apps.
-          </p>
-          <ul class="check-list">
-            <li><span class="ck">✓</span> <strong>Reuse Original Textures:</strong> Instantly transfers UVs so your remeshed pure-quad model keeps its existing 4K or 8K artwork.</li>
-            <li><span class="ck">✓</span> <strong>High → Low Normal Map Baking:</strong> Captures fine sculpted pores, fabric folds, and beveled surface detail onto low-poly quads.</li>
-            <li><span class="ck">✓</span> <strong>Optional Ambient Occlusion (AO):</strong> Toggleable crevice shadowing with Fast or Smooth quality and optional bake-into-Albedo.</li>
-            <li><span class="ck">✓</span> <strong>Full PBR Preview &amp; Export:</strong> Preview Albedo, Normal, AO, Roughness, and Metallic live in the viewport and export at 1K, 2K, or 4K.</li>
-          </ul>
-        </div>
-        <div class="crop-frame tall">
-          <img class="crop-napoleon-pbr" src="images/napoleon-ribbons.jpg" alt="Close-up of Textured PBR Statue with Crease Guides" />
-          <span class="crop-label">Live 4K / 8K Textured PBR Preview</span>
-        </div>
-      </div>
-
-      <div class="pbr-channels">
-        <div class="pbr-pill">
-          <div class="pbr-swatch" style="background: linear-gradient(135deg, #f59e0b, #ef4444, #3b82f6);"></div>
-          <h4>Albedo</h4>
-          <p>Transfers diffuse textures or vertex colors cleanly</p>
-        </div>
-        <div class="pbr-pill">
-          <div class="pbr-swatch" style="background: linear-gradient(135deg, #8080ff, #a78bfa, #60a5fa);"></div>
-          <h4>Normal Map</h4>
-          <p>High-to-Low tangent space ready for Blender &amp; game engines</p>
-        </div>
-        <div class="pbr-pill">
-          <div class="pbr-swatch" style="background: radial-gradient(circle at 35% 35%, #f8fafc, #334155);"></div>
-          <h4>Ambient Occlusion</h4>
-          <p>Toggleable crevice shadows + optional Albedo blend</p>
-        </div>
-        <div class="pbr-pill">
-          <div class="pbr-swatch" style="background: linear-gradient(135deg, #94a3b8, #475569);"></div>
-          <h4>Roughness</h4>
-          <p>Preserved &amp; re-baked from source PBR materials</p>
-        </div>
-        <div class="pbr-pill">
-          <div class="pbr-swatch" style="background: linear-gradient(135deg, #e2e8f0, #1e293b);"></div>
-          <h4>Metallic</h4>
-          <p>Exported directly in GLB &amp; standalone PNG maps</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- SYMMETRY & 3D LOOP PAINTING -->
-  <section id="workflow">
-    <div class="container">
-      <div class="section-head">
-        <div class="section-kicker">Direct Artist Control</div>
-        <h2>Symmetry, 3D Loop Painting &amp; Live Polish</h2>
-        <p>
-          Steer quad flow intuitively with your mouse — no manual retopology vertex-by-vertex.
-        </p>
-      </div>
-
-      <div class="grid-3">
-        <div class="card">
-          <div class="card-icon">⇄</div>
-          <h3>X-Axis Symmetry</h3>
-          <p>
-            Maintains clean, balanced centerline loops on symmetric characters, creatures, and hard-surface props —
-            automatically mirroring painted flow guides across both sides.
-          </p>
-        </div>
-        <div class="card">
-          <div class="card-icon emerald">✎</div>
-          <h3>Paint Edge Loops Directly on 3D</h3>
-          <p>
-            Draw smooth guide curves directly onto multi-million-poly surfaces at full frame rate to steer and lock
-            edge loops around eyes, joints, panels, and silhouette breaks.
-          </p>
-        </div>
-        <div class="card">
-          <div class="card-icon violet">⊞</div>
-          <h3>Non-Destructive Live Polish</h3>
-          <p>
-            Dial in surface relaxation, crisp detail snapping, border pinning, and micro-detail subdivision levels
-            live without starting over.
-          </p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- IMPORT & EXPORT -->
-  <section id="io">
-    <div class="container">
-      <div class="section-head">
-        <div class="section-kicker">Seamless Pipeline</div>
-        <h2>Fast Drag-and-Drop Import &amp; Production Export</h2>
-        <p>
-          Load massive scans in fractions of a second and export clean pure-quad meshes with complete PBR materials
-          ready for Blender, Maya, ZBrush, Unreal Engine, and Unity.
-        </p>
-      </div>
-
-      <div class="format-strip">
-        <div class="format-box">
-          <div class="format-ext">.OBJ + .MTL</div>
-          <p>High-speed import &amp; export with UVs and linked Albedo, Normal, AO, Roughness &amp; Metallic maps.</p>
-        </div>
-        <div class="format-box">
-          <div class="format-ext">.GLB / .glTF</div>
-          <p>Single-file import &amp; export with embedded PBR textures ready for game engines and web viewers.</p>
-        </div>
-        <div class="format-box">
-          <div class="format-ext">.PLY</div>
-          <p>Binary and ASCII support preserving per-vertex color data for sculpts and 3D scans.</p>
-        </div>
-        <div class="format-box">
-          <div class="format-ext">.STL + .PNG</div>
-          <p>Instant CAD &amp; 3D-print mesh import, plus one-click export of all baked PBR maps as PNGs.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- DOWNLOADS -->
-  <section id="download">
-    <div class="container">
-      <div class="section-head">
-        <div class="section-kicker">Native Desktop App</div>
-        <h2>Download SmartQuad Studio v1.0</h2>
-        <p>
-          Lightweight, self-contained desktop software. No subscriptions, no plugins required, and your models never leave your computer.
-        </p>
-      </div>
-
-      <div class="dl-grid">
-        <div class="dl-card featured">
-          <div class="dl-os">Windows</div>
-          <div class="dl-meta">Windows 10 / 11 (64-bit) • GPU Accelerated</div>
-          <p class="dl-desc">
-            Portable standalone executable ready to launch immediately with full GPU compute support.
-          </p>
-          <a href="../src-tauri/target/release/smartquad-studio.exe" class="btn btn-primary" download>
-            Download for Windows (.exe)
+        <div class="flex items-center gap-3 shrink-0">
+          <span class="hidden sm:inline-flex items-center gap-1.5 font-mono text-mono-sm text-ink-muted px-2.5 py-1 rounded-sm bg-surface border border-rule">
+            <span class="material-symbols-outlined text-accent text-body-md">memory</span>
+            Vulkan / Metal GPU
+          </span>
+          <a href="#download" class="inline-flex items-center gap-2 px-4 py-2 rounded-sm bg-accent text-on-accent font-headline text-body-md font-semibold hover:opacity-90 transition-opacity">
+            Download Desktop
+            <span class="material-symbols-outlined text-body-md">arrow_downward</span>
           </a>
         </div>
-
-        <div class="dl-card">
-          <div class="dl-os">macOS</div>
-          <div class="dl-meta">Universal • Apple Silicon &amp; Intel (.dmg)</div>
-          <p class="dl-desc">
-            Native macOS application with Metal GPU acceleration for MacBook Pro, Mac Studio, and iMac.
-          </p>
-          <div class="dl-note">Universal .dmg package — automated via GitHub Releases</div>
-        </div>
-
-        <div class="dl-card">
-          <div class="dl-os">Linux</div>
-          <div class="dl-meta">64-bit • .AppImage &amp; .deb</div>
-          <p class="dl-desc">
-            Native Linux desktop build with Vulkan GPU support for Ubuntu, Fedora, Arch, and Pop!_OS.
-          </p>
-          <div class="dl-note">.AppImage &amp; .deb packages — automated via GitHub Releases</div>
-        </div>
       </div>
-    </div>
-  </section>
+    </header>
 
-  <footer>
-    <div class="container">
-      <p>
-        <strong>SmartQuad Studio</strong> — Adaptive Quad Remesher &amp; High-to-Low PBR Baker.<br />
-        Fast, local, 100% pure-quad topology for organic artists and hard-surface designers.
-      </p>
-    </div>
-  </footer>
+    <!-- HERO: ASYMMETRIC WORKSTATION SPLIT -->
+    <main id="top" class="flex-1">
+      <section class="border-b border-rule">
+        <div class="max-w-7xl mx-auto px-6 py-14 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div class="lg:col-span-5 flex flex-col gap-6">
+            <div class="inline-flex items-center gap-2 self-start px-3 py-1 rounded-sm bg-surface border border-rule font-mono text-label-sm uppercase text-ink-muted">
+              <span class="material-symbols-outlined text-accent text-body-md">desktop_windows</span>
+              Standalone Offline Remesher
+            </div>
+
+            <h1 class="font-headline text-display-lg lg:text-display-xl text-ink text-balance">
+              Pure-Quad Topology. Zero Cloud Wait.
+            </h1>
+
+            <p class="text-body-lg text-ink-muted text-pretty max-w-prose">
+              Convert multi-million-polygon 3D scans, organic sculpts, and sharp mechanical CAD into 100% pure-quad meshes with automatic shape recognition, 3D loop painting, and built-in 4K PBR baking.
+            </p>
+
+            <div class="flex flex-wrap items-center gap-3 pt-1">
+              <a href="#download" class="inline-flex items-center gap-2 px-6 py-3 rounded-sm bg-ink text-on-dark font-headline font-semibold text-body-md hover:opacity-90 transition-opacity">
+                Get SmartQuad v1.0
+                <span class="material-symbols-outlined text-body-md">download</span>
+              </a>
+              <a href="#solvers" class="inline-flex items-center gap-2 px-5 py-3 rounded-sm bg-surface border border-rule text-ink font-headline font-semibold text-body-md hover:border-ink transition-colors">
+                Inspect Solvers
+              </a>
+            </div>
+
+            <div class="grid grid-cols-3 gap-4 pt-4 border-t border-rule">
+              <div>
+                <div class="font-mono text-headline-md font-bold text-ink tabular-nums">100.0%</div>
+                <div class="text-label-sm text-ink-dim uppercase mt-0.5">Pure Quads</div>
+              </div>
+              <div>
+                <div class="font-mono text-headline-md font-bold text-accent tabular-nums">&lt;1.0s</div>
+                <div class="text-label-sm text-ink-dim uppercase mt-0.5">Fast Drafts</div>
+              </div>
+              <div>
+                <div class="font-mono text-headline-md font-bold text-ink tabular-nums">6M+</div>
+                <div class="text-label-sm text-ink-dim uppercase mt-0.5">Polys Smooth</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- INTERACTIVE WORKSTATION VIEWPORT -->
+          <div class="lg:col-span-7">
+            <div class="bg-surface-dark rounded-md border border-ink p-3 shadow-sm">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-3 px-1 border-b border-rule-dark">
+                <div class="flex flex-wrap items-center gap-1.5" id="cadViewportTabs">
+                  <button type="button" data-img="images/napoleon-wireframe.jpg" data-title="Napoleon 2.24M → 100% Quads" data-meta="Adaptive 3-to-1 • 356,367 Quads" class="cad-tab px-3 py-1.5 rounded-sm font-mono text-mono-sm bg-accent text-on-accent transition-colors">
+                    Adaptive Quads
+                  </button>
+                  <button type="button" data-img="images/waterpump-wireframe.jpg" data-title="Water Pump CAD • 1.29M Scan" data-meta="Watertight • Crisp Flanges &amp; Bosses" class="cad-tab px-3 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
+                    Mechanical CAD
+                  </button>
+                  <button type="button" data-img="images/napoleon-shapefit.jpg" data-title="Automatic Shape Fit" data-meta="11 Fitted Primitives • 312 Ring Guides" class="cad-tab px-3 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
+                    Shape Fit
+                  </button>
+                  <button type="button" data-img="images/napoleon-heatmap.jpg" data-title="Real-Time Curvature Heatmap" data-meta="832,299 Pinch Edges • Full Detail" class="cad-tab px-3 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
+                    Heatmap
+                  </button>
+                  <button type="button" data-img="images/napoleon-ribbons.jpg" data-title="8K PBR &amp; Crease Ribbons" data-meta="Albedo + Normal + AO Baked" class="cad-tab px-3 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
+                    PBR &amp; Ribbons
+                  </button>
+                </div>
+                <span class="font-mono text-label-sm text-on-dark-muted hidden sm:inline">VIEWPORT 1:1</span>
+              </div>
+
+              <div class="relative mt-3 rounded-sm overflow-hidden bg-ink aspect-[16/10]">
+                <img id="cadViewportImg" src="images/napoleon-wireframe.jpg" alt="SmartQuad Studio Desktop Viewport" class="w-full h-full object-cover transition-opacity duration-150">
+                <div class="absolute bottom-3 left-3 right-3 bg-surface-dark/95 border border-rule-dark rounded-sm px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span id="cadViewportTitle" class="font-headline font-semibold text-body-md text-on-dark">Napoleon 2.24M → 100% Quads</span>
+                  <span id="cadViewportMeta" class="font-mono text-mono-sm text-accent-bright">Adaptive 3-to-1 • 356,367 Quads</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- AUTOMATIC INTELLIGENCE & GPU ACCELERATION -->
+      <section id="intelligence" class="py-16 lg:py-20 border-b border-rule bg-surface">
+        <div class="max-w-7xl mx-auto px-6">
+          <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-12">
+            <div>
+              <span class="font-mono text-label-sm uppercase text-accent">01 / Automatic Geometry Intelligence</span>
+              <h2 class="font-headline text-display-lg text-ink mt-2 text-balance">Detects Structure Before You Touch a Slider</h2>
+            </div>
+            <p class="text-body-md text-ink-muted max-w-md text-pretty">
+              Drop in any raw scan or CAD export. SmartQuad recognizes planar walls, cylinders, symmetry, and surface health in real time on your GPU.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+            <div class="lg:col-span-7 rounded-md overflow-hidden border border-rule bg-surface-dark relative aspect-[16/10]">
+              <img src="images/image_1.png" alt="Automatic Shape Fit on Napoleon Statue" class="w-full h-full object-cover scale-125 origin-center">
+              <div class="absolute top-3 left-3 bg-surface-dark/95 border border-rule-dark px-3 py-1.5 rounded-sm font-mono text-mono-sm text-on-dark">
+                Shape Fit Map: 11 Primitives • 312 Ring Segments
+              </div>
+            </div>
+
+            <div class="lg:col-span-5 flex flex-col justify-between gap-4">
+              <div class="p-5 rounded-md bg-ground border border-rule flex items-start gap-4">
+                <span class="material-symbols-outlined text-accent text-headline-md shrink-0">view_in_ar</span>
+                <div>
+                  <h3 class="font-headline font-semibold text-title-sm text-ink">Surface &amp; Shape Recognition</h3>
+                  <p class="text-body-md text-ink-muted mt-1">Finds flat walls, machined flanges, cylinders, and tapered pipes at any 3D angle to guide clean ring loops.</p>
+                </div>
+              </div>
+              <div class="p-5 rounded-md bg-ground border border-rule flex items-start gap-4">
+                <span class="material-symbols-outlined text-cobalt text-headline-md shrink-0">bolt</span>
+                <div>
+                  <h3 class="font-headline font-semibold text-title-sm text-ink">Discrete GPU &amp; Multi-Core CPU</h3>
+                  <p class="text-body-md text-ink-muted mt-1">Harnesses NVIDIA, AMD Vulkan, or Apple Silicon Metal for full-detail 6M+ polygon viewports with a 1-click toggle.</p>
+                </div>
+              </div>
+              <div class="p-5 rounded-md bg-ground border border-rule flex items-start gap-4">
+                <span class="material-symbols-outlined text-ink text-headline-md shrink-0">healing</span>
+                <div>
+                  <h3 class="font-headline font-semibold text-title-sm text-ink">Mesh Health &amp; Scan Healing</h3>
+                  <p class="text-body-md text-ink-muted mt-1">Inspects open borders, non-manifold edges, and irregular poles at a glance with automatic watertight repair.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- INTERACTIVE SOLVER MATRIX -->
+      <section id="solvers" class="py-16 lg:py-20 border-b border-rule">
+        <div class="max-w-7xl mx-auto px-6">
+          <div class="mb-10">
+            <span class="font-mono text-label-sm uppercase text-accent">02 / Specialized Solvers &amp; Methods</span>
+            <h2 class="font-headline text-display-lg text-ink mt-2 text-balance">Pick the Exact Solver for the Asset</h2>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div class="lg:col-span-5 flex flex-col gap-2" id="solverSelector">
+              <button type="button" data-solver="smart-auto" class="solver-btn text-left p-4 rounded-md bg-ink text-on-dark border border-ink transition-colors flex items-center justify-between gap-3">
+                <div>
+                  <div class="font-headline font-semibold text-title-sm">Smart Auto Solver</div>
+                  <div class="font-mono text-mono-sm text-on-dark-muted mt-0.5">DEFAULT • HYBRID ORGANIC &amp; CAD</div>
+                </div>
+                <span class="material-symbols-outlined text-accent">arrow_forward</span>
+              </button>
+
+              <button type="button" data-solver="ortho" class="solver-btn text-left p-4 rounded-md bg-surface border border-rule text-ink hover:border-ink transition-colors flex items-center justify-between gap-3">
+                <div>
+                  <div class="font-headline font-semibold text-title-sm">Fresh Orthogonal Quads</div>
+                  <div class="font-mono text-mono-sm text-ink-muted mt-0.5">CLEAN FLOW • ANIMATION READY</div>
+                </div>
+                <span class="material-symbols-outlined text-ink-dim">arrow_forward</span>
+              </button>
+
+              <button type="button" data-solver="exact" class="solver-btn text-left p-4 rounded-md bg-surface border border-rule text-ink hover:border-ink transition-colors flex items-center justify-between gap-3">
+                <div>
+                  <div class="font-headline font-semibold text-title-sm">Direct Feature-Exact</div>
+                  <div class="font-mono text-mono-sm text-ink-muted mt-0.5">ZERO BRIDGING • 90° CAD EDGES</div>
+                </div>
+                <span class="material-symbols-outlined text-ink-dim">arrow_forward</span>
+              </button>
+
+              <button type="button" data-solver="rescue" class="solver-btn text-left p-4 rounded-md bg-surface border border-rule text-ink hover:border-ink transition-colors flex items-center justify-between gap-3">
+                <div>
+                  <div class="font-headline font-semibold text-title-sm">Solid-Wrap Rescue</div>
+                  <div class="font-mono text-mono-sm text-ink-muted mt-0.5">SCAN RESCUE • WATERTIGHT</div>
+                </div>
+                <span class="material-symbols-outlined text-ink-dim">arrow_forward</span>
+              </button>
+            </div>
+
+            <div class="lg:col-span-7 bg-surface rounded-md border border-rule p-8">
+              <div id="solverDetail">
+                <span class="font-mono text-label-sm uppercase px-2.5 py-1 rounded-sm bg-surface-alt border border-rule text-accent" id="solverBadge">DEFAULT SOLVER</span>
+                <h3 class="font-headline text-headline-md text-ink mt-4" id="solverTitle">Smart Auto Solver</h3>
+                <p class="text-body-lg text-ink-muted mt-3 text-pretty" id="solverDesc">
+                  Automatically selects fresh orthogonal quad topology for organic sculpts and dense scans while keeping sharp-edged CAD assemblies crisp and exact.
+                </p>
+                <div class="mt-6 pt-6 border-t border-rule grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div class="p-4 rounded-sm bg-ground border border-rule">
+                    <div class="font-mono text-label-sm uppercase text-ink-dim">Ideal For</div>
+                    <div class="font-body font-medium text-body-md text-ink mt-1" id="solverIdeal">Fast, reliable one-click results on almost any mesh.</div>
+                  </div>
+                  <div class="p-4 rounded-sm bg-ground border border-rule">
+                    <div class="font-mono text-label-sm uppercase text-ink-dim">Included Modes</div>
+                    <div class="font-body font-medium text-body-md text-ink mt-1" id="solverModes">Adaptive 3-to-1, Minimum Auto, Ribbon-First, Normal Patches</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="mt-6 pt-6 border-t border-rule">
+                <div class="font-mono text-label-sm uppercase text-ink-dim mb-3">Artist Controls Included Across All Solvers</div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div class="p-3 rounded-sm bg-surface-alt border border-rule">
+                    <div class="font-headline font-semibold text-body-md text-ink">X-Axis Symmetry</div>
+                    <div class="text-mono-sm text-ink-muted mt-0.5">Mirrored centerline loops</div>
+                  </div>
+                  <div class="p-3 rounded-sm bg-surface-alt border border-rule">
+                    <div class="font-headline font-semibold text-body-md text-ink">3D Loop Painting</div>
+                    <div class="text-mono-sm text-ink-muted mt-0.5">Draw guides directly on mesh</div>
+                  </div>
+                  <div class="p-3 rounded-sm bg-surface-alt border border-rule">
+                    <div class="font-headline font-semibold text-body-md text-ink">Live Polish &amp; Snap</div>
+                    <div class="text-mono-sm text-ink-muted mt-0.5">Non-destructive relax &amp; borders</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ORGANIC & MECHANICAL CAD SIDE-BY-SIDE -->
+      <section id="comparison" class="py-16 lg:py-20 border-b border-rule bg-surface">
+        <div class="max-w-7xl mx-auto px-6">
+          <div class="mb-10">
+            <span class="font-mono text-label-sm uppercase text-accent">03 / Dual-Domain Proof</span>
+            <h2 class="font-headline text-display-lg text-ink mt-2 text-balance">One Engine for Organic Sculpts and Industrial CAD</h2>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <article class="rounded-md border border-rule overflow-hidden bg-ground flex flex-col">
+              <div class="aspect-[16/10] bg-surface-dark overflow-hidden relative">
+                <img src="images/image_2.png" alt="Napoleon Statue Pure-Quad Wireframe" class="w-full h-full object-cover scale-125 origin-center">
+                <span class="absolute bottom-3 left-3 bg-surface-dark/95 border border-rule-dark px-3 py-1 rounded-sm font-mono text-mono-sm text-on-dark">2.24M → 356K Quads</span>
+              </div>
+              <div class="p-6 flex-1 flex flex-col">
+                <span class="font-mono text-label-sm uppercase text-cobalt">Organic Sculpts &amp; Statues</span>
+                <h3 class="font-headline text-headline-md text-ink mt-2">Dense Where It Curves, Light Where It&#39;s Flat</h3>
+                <p class="text-body-md text-ink-muted mt-2 text-pretty">
+                  Concentrates clean quad loops around facial anatomy and drapery folds while collapsing flat bases down to minimal quads.
+                </p>
+              </div>
+            </article>
+
+            <article class="rounded-md border border-rule overflow-hidden bg-ground flex flex-col">
+              <div class="aspect-[16/10] bg-surface-dark overflow-hidden relative">
+                <img src="images/image_3.png" alt="Industrial Water Pump Pure-Quad Remesh" class="w-full h-full object-cover scale-110 origin-center">
+                <span class="absolute bottom-3 left-3 bg-surface-dark/95 border border-rule-dark px-3 py-1 rounded-sm font-mono text-mono-sm text-on-dark">1.29M Scan • Watertight</span>
+              </div>
+              <div class="p-6 flex-1 flex flex-col">
+                <span class="font-mono text-label-sm uppercase text-accent">Hard-Surface &amp; Mechanical CAD</span>
+                <h3 class="font-headline text-headline-md text-ink mt-2">Crisp Flanges, Cylinders &amp; Sharp Corners</h3>
+                <p class="text-body-md text-ink-muted mt-2 text-pretty">
+                  Preserves mechanical tolerances, cylindrical bosses, hose necks, and thin ribs — ready for SubD beveling and real-time engines.
+                </p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- PBR BAKER & PIPELINE I/O -->
+      <section id="pbr" class="py-16 lg:py-20 border-b border-rule">
+        <div class="max-w-7xl mx-auto px-6">
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+            <div class="lg:col-span-6">
+              <span class="font-mono text-label-sm uppercase text-accent">04 / Built-In 4K PBR Baker</span>
+              <h2 class="font-headline text-display-lg text-ink mt-2 text-balance">Reuse 8K Artwork or Bake Fresh 4K Maps</h2>
+              <p class="text-body-lg text-ink-muted mt-3 text-pretty">
+                Transfer existing UVs immediately or generate a clean layout and bake High-to-Low PBR channels without leaving the app.
+              </p>
+
+              <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-8">
+                <div class="p-3 rounded-sm bg-surface border border-rule text-center">
+                  <div class="font-headline font-bold text-label-sm text-ink">Albedo</div>
+                  <div class="font-mono text-label-sm text-ink-dim mt-1">8K → 4K</div>
+                </div>
+                <div class="p-3 rounded-sm bg-surface border border-rule text-center">
+                  <div class="font-headline font-bold text-label-sm text-ink">Normal</div>
+                  <div class="font-mono text-label-sm text-ink-dim mt-1">Tangent</div>
+                </div>
+                <div class="p-3 rounded-sm bg-surface border border-rule text-center">
+                  <div class="font-headline font-bold text-label-sm text-ink">AO</div>
+                  <div class="font-mono text-label-sm text-ink-dim mt-1">32 Rays</div>
+                </div>
+                <div class="p-3 rounded-sm bg-surface border border-rule text-center">
+                  <div class="font-headline font-bold text-label-sm text-ink">Roughness</div>
+                  <div class="font-mono text-label-sm text-ink-dim mt-1">Preserved</div>
+                </div>
+                <div class="p-3 rounded-sm bg-surface border border-rule text-center">
+                  <div class="font-headline font-bold text-label-sm text-ink">Metallic</div>
+                  <div class="font-mono text-label-sm text-ink-dim mt-1">GLB / PNG</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="lg:col-span-6 rounded-md overflow-hidden border border-rule bg-surface-dark aspect-[16/10] relative">
+              <img src="images/image_4.png" alt="PBR Texture and Crease Guide Preview" class="w-full h-full object-cover scale-125 origin-center">
+              <span class="absolute bottom-3 left-3 bg-surface-dark/95 border border-rule-dark px-3 py-1 rounded-sm font-mono text-mono-sm text-on-dark">8K Source • 4K Baked PBR</span>
+            </div>
+          </div>
+
+          <div id="pipeline" class="mt-14 pt-12 border-t border-rule grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="p-5 rounded-md bg-surface border border-rule">
+              <div class="font-mono font-bold text-title-sm text-accent">.OBJ + .MTL</div>
+              <p class="text-body-md text-ink-muted mt-1.5">High-speed import &amp; export with UVs and linked PBR maps.</p>
+            </div>
+            <div class="p-5 rounded-md bg-surface border border-rule">
+              <div class="font-mono font-bold text-title-sm text-ink">.GLB / .glTF</div>
+              <p class="text-body-md text-ink-muted mt-1.5">Single-file export with embedded textures for Unreal &amp; Unity.</p>
+            </div>
+            <div class="p-5 rounded-md bg-surface border border-rule">
+              <div class="font-mono font-bold text-title-sm text-ink">.PLY</div>
+              <p class="text-body-md text-ink-muted mt-1.5">Binary &amp; ASCII scan support preserving vertex color data.</p>
+            </div>
+            <div class="p-5 rounded-md bg-surface border border-rule">
+              <div class="font-mono font-bold text-title-sm text-ink">.STL + .PNG</div>
+              <p class="text-body-md text-ink-muted mt-1.5">Instant CAD &amp; 3D-print import plus standalone PNG map export.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- DOWNLOADS -->
+      <section id="download" class="py-16 lg:py-20 bg-surface-dark text-on-dark">
+        <div class="max-w-7xl mx-auto px-6">
+          <div class="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+            <div>
+              <span class="font-mono text-label-sm uppercase text-accent-bright">Native Desktop Release v1.0</span>
+              <h2 class="font-headline text-display-lg text-on-dark mt-2">Zero Subscriptions. 100% Local.</h2>
+            </div>
+            <p class="text-body-md text-on-dark-muted max-w-md">
+              Built in pure Rust for instant launch and native GPU compute. Your models never leave your workstation.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div class="p-6 rounded-md bg-ink border border-accent flex flex-col justify-between gap-4">
+              <div>
+                <div class="flex items-center justify-between">
+                  <span class="font-headline font-bold text-headline-md text-on-dark">Windows</span>
+                  <span class="font-mono text-label-sm px-2 py-0.5 rounded-sm bg-accent text-on-accent">x64 GPU</span>
+                </div>
+                <p class="text-body-md text-on-dark-muted mt-2">Native Windows installer with DirectX 12 &amp; Vulkan discrete GPU acceleration.</p>
+              </div>
+              <div class="flex flex-col gap-2">
+                <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.0.0/SmartQuad.Studio_1.0.0_x64-setup.exe" class="w-full py-2.5 px-4 rounded-sm bg-accent text-on-accent font-headline font-semibold text-body-md text-center hover:opacity-90 transition-opacity">
+                  Download Windows (.exe)
+                </a>
+                <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.0.0/SmartQuad.Studio_1.0.0_x64_en-US.msi" class="font-mono text-mono-sm text-on-dark-muted hover:text-on-dark text-center transition-colors">
+                  or download .msi installer
+                </a>
+              </div>
+            </div>
+
+            <div class="p-6 rounded-md bg-ink border border-rule-dark flex flex-col justify-between gap-4">
+              <div>
+                <div class="flex items-center justify-between">
+                  <span class="font-headline font-bold text-headline-md text-on-dark">macOS</span>
+                  <span class="font-mono text-label-sm px-2 py-0.5 rounded-sm bg-rule-dark text-on-dark-muted">UNIVERSAL</span>
+                </div>
+                <p class="text-body-md text-on-dark-muted mt-2">Native Apple Silicon &amp; Intel .dmg build with Metal GPU compute.</p>
+              </div>
+              <div class="flex flex-col gap-2">
+                <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.0.0/SmartQuad.Studio_1.0.0_universal.dmg" class="w-full py-2.5 px-4 rounded-sm bg-rule-dark text-on-dark font-headline font-semibold text-body-md text-center hover:opacity-90 transition-opacity">
+                  Download macOS (.dmg)
+                </a>
+                <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.0.0/SmartQuad.Studio_universal.app.tar.gz" class="font-mono text-mono-sm text-on-dark-muted hover:text-on-dark text-center transition-colors">
+                  or download .app.tar.gz
+                </a>
+              </div>
+            </div>
+
+            <div class="p-6 rounded-md bg-ink border border-rule-dark flex flex-col justify-between gap-4">
+              <div>
+                <div class="flex items-center justify-between">
+                  <span class="font-headline font-bold text-headline-md text-on-dark">Linux</span>
+                  <span class="font-mono text-label-sm px-2 py-0.5 rounded-sm bg-rule-dark text-on-dark-muted">.AppImage / .deb</span>
+                </div>
+                <p class="text-body-md text-on-dark-muted mt-2">Native Vulkan build for Ubuntu, Fedora, Arch, and Pop!_OS.</p>
+              </div>
+              <div class="flex flex-col gap-2">
+                <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.0.0/SmartQuad.Studio_1.0.0_amd64.AppImage" class="w-full py-2.5 px-4 rounded-sm bg-rule-dark text-on-dark font-headline font-semibold text-body-md text-center hover:opacity-90 transition-opacity">
+                  Download Linux (.AppImage)
+                </a>
+                <div class="flex items-center justify-center gap-3 font-mono text-mono-sm text-on-dark-muted">
+                  <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.0.0/SmartQuad.Studio_1.0.0_amd64.deb" class="hover:text-on-dark transition-colors">.deb</a>
+                  <span>•</span>
+                  <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.0.0/SmartQuad.Studio-1.0.0-1.x86_64.rpm" class="hover:text-on-dark transition-colors">.rpm</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="bg-surface-dark border-t border-rule-dark py-8 text-on-dark-muted text-body-md">
+      <div class="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <span><strong class="text-on-dark font-headline">SmartQuad Studio</strong> — Adaptive Quad Remesher &amp; 4K PBR Baker</span>
+        <span class="font-mono text-mono-sm">Windows • macOS • Linux</span>
+      </div>
+    </footer>
+  </div>
 
   <script>
-    const tabs = document.querySelectorAll("#showcaseTabs .showcase-tab");
-    const imgEl = document.getElementById("showcaseImg");
-    const titleEl = document.getElementById("showcaseTitle");
-    const descEl = document.getElementById("showcaseDesc");
-    const badgeEl = document.getElementById("showcaseBadge");
+    const cadTabs = document.querySelectorAll('#cadViewportTabs .cad-tab');
+    const cadImg = document.getElementById('cadViewportImg');
+    const cadTitle = document.getElementById('cadViewportTitle');
+    const cadMeta = document.getElementById('cadViewportMeta');
 
-    tabs.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        tabs.forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        imgEl.style.opacity = "0.25";
+    cadTabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        cadTabs.forEach((t) => {
+          t.classList.remove('bg-accent', 'text-on-accent');
+          t.classList.add('bg-rule-dark', 'text-on-dark-muted');
+        });
+        tab.classList.remove('bg-rule-dark', 'text-on-dark-muted');
+        tab.classList.add('bg-accent', 'text-on-accent');
+        cadImg.style.opacity = '0.35';
         setTimeout(() => {
-          imgEl.src = btn.dataset.img;
-          titleEl.textContent = btn.dataset.title;
-          descEl.textContent = btn.dataset.desc;
-          badgeEl.textContent = btn.dataset.badge;
-          imgEl.style.opacity = "1";
+          cadImg.src = tab.dataset.img;
+          cadTitle.textContent = tab.dataset.title;
+          cadMeta.textContent = tab.dataset.meta;
+          cadImg.style.opacity = '1';
         }, 120);
       });
     });
+
+    const solversData = {
+      'smart-auto': {
+        badge: 'DEFAULT SOLVER',
+        title: 'Smart Auto Solver',
+        desc: 'Automatically selects fresh orthogonal quad topology for organic sculpts and dense scans while keeping sharp-edged CAD assemblies crisp and exact.',
+        ideal: 'Fast, reliable one-click results on almost any mesh.',
+        modes: 'Adaptive 3-to-1, Minimum Auto, Ribbon-First, Normal Patches'
+      },
+      ortho: {
+        badge: 'CLEAN FLOW',
+        title: 'Fresh Orthogonal Quads',
+        desc: 'Rebuilds brand-new, sweeping quad grids from scratch with clean spacing and gap-aware protection around narrow features like mouths, ears, and cutouts.',
+        ideal: 'Characters, statues, props & animation-ready topology.',
+        modes: 'Orthogonal Quad Flow + Gap-Aware Loop Protection'
+      },
+      exact: {
+        badge: 'ZERO BRIDGING',
+        title: 'Direct Feature-Exact',
+        desc: 'Preserves razor-sharp 90° edges, thin extrusions, and tight crevices without ever bridging narrow gaps or softening mechanical silhouettes.',
+        ideal: 'Hard-surface CAD, thin details & tight organic cavities.',
+        modes: 'Normal Patches + Sharp Corner Lock'
+      },
+      rescue: {
+        badge: 'SCAN RESCUE',
+        title: 'Solid-Wrap Rescue',
+        desc: 'Turns broken, messy, self-intersecting, or multi-shell raw photogrammetry scans into a single clean, watertight pure-quad solid.',
+        ideal: 'Raw 3D scans, 3D-print prep & damaged mesh imports.',
+        modes: 'Watertight Solid Wrap + Auto Hole Close'
+      }
+    };
+
+    const solverBtns = document.querySelectorAll('#solverSelector .solver-btn');
+    const sBadge = document.getElementById('solverBadge');
+    const sTitle = document.getElementById('solverTitle');
+    const sDesc = document.getElementById('solverDesc');
+    const sIdeal = document.getElementById('solverIdeal');
+    const sModes = document.getElementById('solverModes');
+
+    solverBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        solverBtns.forEach((b) => {
+          b.classList.remove('bg-ink', 'text-on-dark', 'border-ink');
+          b.classList.add('bg-surface', 'text-ink', 'border-rule');
+          const icon = b.querySelector('.material-symbols-outlined');
+          icon.classList.remove('text-accent');
+          icon.classList.add('text-ink-dim');
+        });
+        btn.classList.remove('bg-surface', 'text-ink', 'border-rule');
+        btn.classList.add('bg-ink', 'text-on-dark', 'border-ink');
+        const activeIcon = btn.querySelector('.material-symbols-outlined');
+        activeIcon.classList.remove('text-ink-dim');
+        activeIcon.classList.add('text-accent');
+
+        const data = solversData[btn.dataset.solver];
+        sBadge.textContent = data.badge;
+        sTitle.textContent = data.title;
+        sDesc.textContent = data.desc;
+        sIdeal.textContent = data.ideal;
+        sModes.textContent = data.modes;
+      });
+    });
   </script>
-</body>
-</html>
+
+
+</body></html>
