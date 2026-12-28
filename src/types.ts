@@ -163,3 +163,12 @@ export interface TextureStatus {
   resultHeight: number;
   resultIsBaked: boolean;
 }
+
+export interface WorkingBaseInfo {
+  active: boolean;
+  passNumber: number;
+  baseFaces: number;
+  baseIsWatertight: boolean;
+  highResName: string;
+  highResFaces: number;
+}

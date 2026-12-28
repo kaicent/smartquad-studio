@@ -556,6 +556,90 @@ body,
 .badge-ok { color: var(--green); }
 .badge-warn { color: var(--amber); }
 
+/* MULTI-PASS WORKING BASE CONTROLS */
+.btn-multipass {
+  width: 100%;
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(34, 211, 238, 0.42);
+  background: rgba(34, 211, 238, 0.1);
+  color: var(--cyan);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+
+.btn-multipass:hover:not(:disabled) {
+  background: rgba(34, 211, 238, 0.18);
+  border-color: var(--cyan);
+}
+
+.btn-multipass:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.multipass-banner {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.multipass-banner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--amber);
+}
+
+.multipass-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.14);
+  color: var(--amber);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.multipass-reset-btn:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.25);
+}
+
+.multipass-banner-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.multipass-banner-meta strong {
+  color: var(--text);
+}
+
+.multipass-banner-meta.bake-lock-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--green);
+  font-weight: 500;
+}
+
 /* METHOD PICKER */
 .method-list {
   display: flex;

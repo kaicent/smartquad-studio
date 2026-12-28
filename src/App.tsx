@@ -47,6 +47,7 @@ import {
   TextureMode,
   TextureStatus,
   ViewTarget,
+  WorkingBaseInfo,
 } from "./types";
 
 const EMPTY_PBR_URLS: PbrUrlSet = {
@@ -83,6 +84,7 @@ const METHOD_META: Record<RemeshMethod, { title: string; subtitle: string }> = {
 export function App() {
   const [sourceMesh, setSourceMesh] = useState<RenderMeshPayload | null>(null);
   const [resultMesh, setResultMesh] = useState<RenderMeshPayload | null>(null);
+  const [workingBase, setWorkingBase] = useState<WorkingBaseInfo | null>(null);
   const [viewTarget, setViewTarget] = useState<ViewTarget>("source");
   const [shadingMode, setShadingMode] = useState<ShadingMode>("clay");
   const [showWireframe, setShowWireframe] = useState(true);
@@ -239,6 +241,7 @@ export function App() {
       const { mesh: payload } = decodeBinaryMesh(raw);
       setSourceMesh(payload);
       setResultMesh(null);
+      setWorkingBase(null);
       setHeatmap(null);
       setShapeSummary(null);
       setGuideStrokes([]);
@@ -569,6 +572,38 @@ export function App() {
 
   const handleCancelRemesh = () => {
     invoke("cancel_remesh").catch(() => {});
+  };
+
+  const handlePromoteWorkingBase = async () => {
+    if (!resultMesh || isBusy) return;
+    setErrorMsg(null);
+    setHeatmap(null);
+    try {
+      const info = await invoke<WorkingBaseInfo>("promote_result_to_working_base");
+      setWorkingBase(info);
+      setStatusMsg(
+        `Pass ${info.passNumber} Base Active (${info.baseFaces.toLocaleString()} faces${
+          info.baseIsWatertight ? ", Watertight" : ""
+        }) — High-Res ${info.highResName} (${info.highResFaces.toLocaleString()} faces) locked for PBR baking!`
+      );
+    } catch (err) {
+      setErrorMsg(String(err));
+    }
+  };
+
+  const handleResetWorkingBase = async () => {
+    if (isBusy) return;
+    setErrorMsg(null);
+    setHeatmap(null);
+    try {
+      const info = await invoke<WorkingBaseInfo>("reset_working_base");
+      setWorkingBase(null);
+      setStatusMsg(
+        `Working base reset — remeshing directly from High-Res ${info.highResName} (${info.highResFaces.toLocaleString()} faces).`
+      );
+    } catch (err) {
+      setErrorMsg(String(err));
+    }
   };
 
   const handleApplyLivePolish = async (overrides?: Partial<LivePolishParams>) => {
@@ -942,18 +977,58 @@ export function App() {
                 )}
 
                 {resultMesh && (
-                  <div className="stat-grid" style={{ marginTop: 8 }}>
-                    <div className="stat-box accent-box">
-                      <span className="stat-label">Result Faces</span>
-                      <span className="stat-val">
-                        {resultMesh.health.faceCount.toLocaleString()}
-                      </span>
+                  <>
+                    <div className="stat-grid" style={{ marginTop: 8 }}>
+                      <div className="stat-box accent-box">
+                        <span className="stat-label">Result Faces</span>
+                        <span className="stat-val">
+                          {resultMesh.health.faceCount.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="stat-box accent-box">
+                        <span className="stat-label">Quad Quality</span>
+                        <span className="stat-val cyan-text">
+                          {resultMesh.health.quadPercent.toFixed(1)}% Quads
+                        </span>
+                      </div>
                     </div>
-                    <div className="stat-box accent-box">
-                      <span className="stat-label">Quad Quality</span>
-                      <span className="stat-val cyan-text">
-                        {resultMesh.health.quadPercent.toFixed(1)}% Quads
+
+                    <button
+                      className="btn-multipass"
+                      disabled={isBusy}
+                      onClick={handlePromoteWorkingBase}
+                      title="Use this clean remeshed result as the input base for a 2nd pass (e.g. Minimum Auto Zero-Waste) while keeping the original highest-res scan locked in the background for 4K PBR baking."
+                    >
+                      <Layers size={13} />
+                      <span>
+                        {workingBase?.active
+                          ? `Use Result as Pass ${workingBase.passNumber + 1} Base`
+                          : "Use Result as Pass 2 Base (Keep High-Res Bake)"}
                       </span>
+                    </button>
+                  </>
+                )}
+
+                {workingBase?.active && (
+                  <div className="multipass-banner">
+                    <div className="multipass-banner-top">
+                      <span>✦ Pass {workingBase.passNumber} Base Active</span>
+                      <button
+                        className="multipass-reset-btn"
+                        disabled={isBusy}
+                        onClick={handleResetWorkingBase}
+                        title="Switch back to remeshing directly from the original high-res source mesh"
+                      >
+                        <RotateCcw size={11} /> Reset
+                      </button>
+                    </div>
+                    <div className="multipass-banner-meta">
+                      Remesh Base: <strong>{workingBase.baseFaces.toLocaleString()}</strong> faces
+                      {workingBase.baseIsWatertight ? " • Watertight" : ""}
+                    </div>
+                    <div className="multipass-banner-meta bake-lock-line">
+                      <Lock size={10} /> Bake Lock: {workingBase.highResName} (
+                      {workingBase.highResFaces.toLocaleString()} High-Res)
                     </div>
                   </div>
                 )}

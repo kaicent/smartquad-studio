@@ -1209,25 +1209,65 @@ pub fn is_clean_manifold_for_direct(mesh: &PolyMesh) -> bool {
     h.non_manifold_edges == 0
 }
 
-/// Returns `true` if `mesh` is a clean manifold mesh with distinct hard-surface sharp creases
-/// (e.g. CAD parts, boolean meshes, architectural props, mechanical boxes with thin extrusions).
+/// Returns `true` ONLY for **small, purely crisp un-beveled faceted CAD meshes** (e.g., sharp 90°
+/// boxes, thin un-filleted pins, and angular polyhedral props like `TestObj` / `CAD BOX+PIN`) where
+/// direct feature-exact topology prevents razor corners from rounding off.
+///
+/// Beveled / filleted hard-surface meshes (like rounded cubes with recessed bowls & tapered bosses)
+/// return `false` so `Smart Auto` routes them through **Feature-Aligned Orthogonal Quad Flow +
+/// Conformal Pure-Quad Loop Pillowing** instead of unstructured triangle-pairing!
 pub fn has_sharp_cad_features(mesh: &PolyMesh) -> bool {
-    if mesh.faces.is_empty() || mesh.faces.len() > 60_000 {
+    if mesh.faces.is_empty() || mesh.faces.len() > 3_000 {
         return false;
     }
     let f_normals = mesh.compute_face_normals();
     let ef = mesh.build_edge_faces();
-    let cos_28 = 28.0f32.to_radians().cos();
-    let mut sharp_edges = 0usize;
+    let cos_3 = 3.0f32.to_radians().cos();
+    let cos_6 = 6.0f32.to_radians().cos();
+    let cos_48 = 48.0f32.to_radians().cos();
+    let cos_52 = 52.0f32.to_radians().cos();
+
+    let n_faces = mesh.faces.len();
+    let mut face_has_smooth_nb = vec![false; n_faces];
+    let mut crisp_cad_edges = 0usize;
+    let mut smooth_bevel_edges = 0usize;
     let mut non_manifold = 0usize;
+
     for fs in ef.values() {
         if fs.len() > 2 {
             non_manifold += 1;
-        } else if fs.len() == 2 && f_normals[fs[0]].dot(f_normals[fs[1]]) < cos_28 {
-            sharp_edges += 1;
+        } else if fs.len() == 2 {
+            let dot = f_normals[fs[0]].dot(f_normals[fs[1]]);
+            if dot < cos_52 {
+                crisp_cad_edges += 1;
+            } else if dot < cos_3 {
+                smooth_bevel_edges += 1;
+                if dot < cos_6 && dot >= cos_48 {
+                    face_has_smooth_nb[fs[0]] = true;
+                    face_has_smooth_nb[fs[1]] = true;
+                }
+            }
         }
     }
-    non_manifold == 0 && sharp_edges >= 10
+
+    if non_manifold != 0 || crisp_cad_edges < 10 {
+        return false;
+    }
+
+    // Count raw un-beveled wall-to-wall corners (>= 52° separating two genuinely flat faces)
+    let mut flat_to_flat_crisp = 0usize;
+    for fs in ef.values() {
+        if fs.len() == 2 {
+            let dot = f_normals[fs[0]].dot(f_normals[fs[1]]);
+            if dot < cos_52 && !face_has_smooth_nb[fs[0]] && !face_has_smooth_nb[fs[1]] {
+                flat_to_flat_crisp += 1;
+            }
+        }
+    }
+
+    (smooth_bevel_edges * 3 < crisp_cad_edges)
+        || (flat_to_flat_crisp >= 8
+            && (crisp_cad_edges as f32) >= (smooth_bevel_edges as f32) * 0.25)
 }
 
 /// **Feature-Exact Target-Density Pure-Quad Remesher (ZERO Corner Rounding & ZERO Mouth Bridging!):**

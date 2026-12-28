@@ -16,6 +16,7 @@ use crate::engine::mesh::{PbrTextureSet, PolyMesh};
 use crate::engine::minimal::{
     detect_sharp_vertices, minimum_auto_remesh, snap_cage_to_fitted_planes,
 };
+use crate::engine::pillowing::pillow_unified_feature_loops;
 use crate::engine::remesh::{
     field_aligned_quad_remesh, midpoint_pure_quad_subdivide, pole_drift_ribbon_polish,
     smooth_and_project_stroke, snap_and_pin_mesh_to_guides, snap_mesh_to_guides, solid_wrap_remesh,
@@ -105,8 +106,34 @@ struct SourceAsset {
     bvh: Arc<LazyBvh>,
 }
 
+/// Optional intermediate remeshed cage promoted for multi-pass workflows (e.g. Pass 1: 6.76M -> 1.5M
+/// clean quads, Pass 2: 1.5M -> Minimum Auto Zero-Waste) while `AppState::source` stays locked to
+/// the original highest-res scan + 8K textures for High-to-Low PBR baking & detail projection!
+struct WorkingBase {
+    mesh: Arc<PolyMesh>,
+    is_watertight: bool,
+    open_edges: usize,
+    non_manifold_edges: usize,
+    analyze_mesh: Arc<Mutex<Option<Arc<PolyMesh>>>>,
+    shape_summary: Arc<Mutex<Option<ShapeSummary>>>,
+    bvh: Arc<LazyBvh>,
+    pass_number: u32,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkingBaseInfo {
+    active: bool,
+    pass_number: u32,
+    base_faces: usize,
+    base_is_watertight: bool,
+    high_res_name: String,
+    high_res_faces: usize,
+}
+
 struct AppState {
     source: Mutex<Option<SourceAsset>>,
+    working_base: Mutex<Option<WorkingBase>>,
     base_result: Mutex<Option<PolyMesh>>,
     base_guide_pinned: Mutex<Option<Vec<bool>>>,
     result: Mutex<Option<PolyMesh>>,
@@ -119,6 +146,7 @@ impl Default for AppState {
     fn default() -> Self {
         Self {
             source: Mutex::new(None),
+            working_base: Mutex::new(None),
             base_result: Mutex::new(None),
             base_guide_pinned: Mutex::new(None),
             result: Mutex::new(None),
@@ -390,6 +418,7 @@ async fn load_mesh_file(
         shape_summary: shape_slot,
         bvh: lazy_bvh,
     });
+    *state.working_base.lock().unwrap() = None;
     *state.base_result.lock().unwrap() = None;
     *state.base_guide_pinned.lock().unwrap() = None;
     *state.result.lock().unwrap() = None;
@@ -400,16 +429,132 @@ async fn load_mesh_file(
 }
 
 #[tauri::command]
+async fn promote_result_to_working_base(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<WorkingBaseInfo, String> {
+    let (res_mesh, high_res_name, high_res_faces, next_pass) = {
+        let src_guard = state.source.lock().unwrap();
+        let src = src_guard
+            .as_ref()
+            .ok_or_else(|| "Load a high-res source mesh first.".to_string())?;
+        let res_guard = state.result.lock().unwrap();
+        let res = res_guard
+            .as_ref()
+            .ok_or_else(|| "Run a remesh pass first before promoting the result as a working base.".to_string())?;
+        let prev_pass = state
+            .working_base
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|w| w.pass_number)
+            .unwrap_or(1);
+        (
+            res.clone(),
+            src.name.clone(),
+            src.mesh.faces.len(),
+            prev_pass + 1,
+        )
+    };
+
+    let (mesh_arc, is_wt, open_e, nm_e, base_faces) =
+        tauri::async_runtime::spawn_blocking(move || {
+            let (h, _) = res_mesh.analyze_health_and_poles_opts(false);
+            let faces = res_mesh.faces.len();
+            (
+                Arc::new(res_mesh),
+                h.is_watertight,
+                h.open_edges,
+                h.non_manifold_edges,
+                faces,
+            )
+        })
+        .await
+        .map_err(|e| format!("Promote working base error: {}", e))?;
+
+    let lazy_bvh = LazyBvh::new_empty();
+    let analyze_slot: Arc<Mutex<Option<Arc<PolyMesh>>>> = Arc::new(Mutex::new(None));
+    let shape_slot: Arc<Mutex<Option<ShapeSummary>>> = Arc::new(Mutex::new(None));
+    {
+        let mesh_bg = Arc::clone(&mesh_arc);
+        let bvh_bg = Arc::clone(&lazy_bvh);
+        let analyze_bg = Arc::clone(&analyze_slot);
+        let shape_bg = Arc::clone(&shape_slot);
+        let app_bg = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let bvh = Arc::new(SurfaceBvh::build(&mesh_bg));
+            bvh_bg.set(bvh);
+            let target_for_shapes: Arc<PolyMesh> =
+                if mesh_bg.faces.len() > ANALYZE_PROXY_THRESHOLD {
+                    let proxy = Arc::new(mesh_bg.build_display_proxy(ANALYZE_PROXY_TARGET));
+                    *analyze_bg.lock().unwrap() = Some(Arc::clone(&proxy));
+                    proxy
+                } else {
+                    Arc::clone(&mesh_bg)
+                };
+            let analysis = analyze_mesh_shapes(&target_for_shapes, false);
+            *shape_bg.lock().unwrap() = Some(analysis.summary.clone());
+            let _ = app_bg.emit("shape-analysis-ready", &analysis.summary);
+        });
+    }
+
+    *state.working_base.lock().unwrap() = Some(WorkingBase {
+        mesh: mesh_arc,
+        is_watertight: is_wt,
+        open_edges: open_e,
+        non_manifold_edges: nm_e,
+        analyze_mesh: analyze_slot,
+        shape_summary: shape_slot,
+        bvh: lazy_bvh,
+        pass_number: next_pass,
+    });
+
+    Ok(WorkingBaseInfo {
+        active: true,
+        pass_number: next_pass,
+        base_faces,
+        base_is_watertight: is_wt,
+        high_res_name,
+        high_res_faces,
+    })
+}
+
+#[tauri::command]
+fn reset_working_base(app: AppHandle, state: State<'_, AppState>) -> Result<WorkingBaseInfo, String> {
+    *state.working_base.lock().unwrap() = None;
+    let src_guard = state.source.lock().unwrap();
+    let src = src_guard
+        .as_ref()
+        .ok_or_else(|| "No source mesh loaded.".to_string())?;
+    if let Some(summary) = src.shape_summary.lock().unwrap().clone() {
+        let _ = app.emit("shape-analysis-ready", &summary);
+    }
+    Ok(WorkingBaseInfo {
+        active: false,
+        pass_number: 1,
+        base_faces: src.mesh.faces.len(),
+        base_is_watertight: src.is_watertight,
+        high_res_name: src.name.clone(),
+        high_res_faces: src.mesh.faces.len(),
+    })
+}
+
+#[tauri::command]
 async fn compute_heatmap_preview(
     params: HeatmapParams,
     state: State<'_, AppState>,
 ) -> Result<Response, String> {
     let (mesh, analyze_slot) = {
-        let guard = state.source.lock().unwrap();
-        let src = guard
-            .as_ref()
-            .ok_or_else(|| "Load a mesh first.".to_string())?;
-        (Arc::clone(&src.mesh), Arc::clone(&src.analyze_mesh))
+        let wb_guard = state.working_base.lock().unwrap();
+        if let Some(wb) = wb_guard.as_ref() {
+            (Arc::clone(&wb.mesh), Arc::clone(&wb.analyze_mesh))
+        } else {
+            let guard = state.source.lock().unwrap();
+            let src = guard
+                .as_ref()
+                .ok_or_else(|| "Load a mesh first.".to_string())?;
+            (Arc::clone(&src.mesh), Arc::clone(&src.analyze_mesh))
+        }
     };
 
     let binary = tauri::async_runtime::spawn_blocking(move || {
@@ -458,22 +603,63 @@ async fn run_remesh(
     params: RemeshParams,
     state: State<'_, AppState>,
 ) -> Result<Response, String> {
-    let (src_name, src_mesh, src_is_wt, src_open_e, src_nm_e, src_pbr, analyze_slot, lazy_bvh) = {
-        let guard = state.source.lock().unwrap();
-        let asset = guard
+    let (
+        src_name,
+        src_mesh,
+        src_is_wt,
+        src_open_e,
+        src_nm_e,
+        analyze_slot,
+        lazy_bvh,
+        pass_number,
+        high_res_pbr,
+        high_res_lazy_bvh,
+        high_res_has_colors,
+        high_res_faces,
+    ) = {
+        let src_guard = state.source.lock().unwrap();
+        let high_res = src_guard
             .as_ref()
             .ok_or_else(|| "Load a 3D mesh before remeshing.".to_string())?;
-        let pbr = asset.pbr.lock().unwrap().clone();
-        (
-            asset.name.clone(),
-            Arc::clone(&asset.mesh),
-            asset.is_watertight,
-            asset.open_edges,
-            asset.non_manifold_edges,
-            pbr,
-            Arc::clone(&asset.analyze_mesh),
-            Arc::clone(&asset.bvh),
-        )
+        let hr_pbr = high_res.pbr.lock().unwrap().clone();
+        let hr_bvh = Arc::clone(&high_res.bvh);
+        let hr_has_colors = high_res.mesh.colors.is_some();
+        let hr_faces = high_res.mesh.faces.len();
+
+        let wb_guard = state.working_base.lock().unwrap();
+        if let Some(wb) = wb_guard.as_ref() {
+            // Multi-Pass Mode: Remesh from clean intermediate Working Base,
+            // while keeping Original Highest-Res Scan + 8K textures locked for baking!
+            (
+                high_res.name.clone(),
+                Arc::clone(&wb.mesh),
+                wb.is_watertight,
+                wb.open_edges,
+                wb.non_manifold_edges,
+                Arc::clone(&wb.analyze_mesh),
+                Arc::clone(&wb.bvh),
+                wb.pass_number,
+                hr_pbr,
+                hr_bvh,
+                hr_has_colors,
+                hr_faces,
+            )
+        } else {
+            (
+                high_res.name.clone(),
+                Arc::clone(&high_res.mesh),
+                high_res.is_watertight,
+                high_res.open_edges,
+                high_res.non_manifold_edges,
+                Arc::clone(&high_res.analyze_mesh),
+                Arc::clone(&high_res.bvh),
+                1u32,
+                hr_pbr,
+                hr_bvh,
+                hr_has_colors,
+                hr_faces,
+            )
+        }
     };
 
     state.cancel_flag.store(false, Ordering::Relaxed);
@@ -484,8 +670,15 @@ async fn run_remesh(
         tauri::async_runtime::spawn_blocking(move || {
         let t0 = Instant::now();
         let total_steps = 5usize;
-        // Wait for background BVH (usually 0ms because it built silently right after load!)
+        // Wait for active working-base BVH (usually 0ms because it built silently in background!)
         let src_bvh = lazy_bvh.wait();
+        // Original highest-res BVH (kept permanently in background for 4K PBR baking & micro detail!)
+        let bake_bvh = if pass_number > 1 {
+            high_res_lazy_bvh.wait()
+        } else {
+            Arc::clone(&src_bvh)
+        };
+        let src_pbr = high_res_pbr;
         let analyze_mesh: Arc<PolyMesh> = {
             let guard = analyze_slot.lock().unwrap();
             guard
@@ -542,7 +735,7 @@ async fn run_remesh(
         }
         let work_ref: &PolyMesh = healed_owned.as_ref().unwrap_or(src_mesh.as_ref());
 
-        // --- STEP 2: Shape Fitting / Curvature / Patch Feature Extraction ---
+        // --- STEP 2: Unified Dual Feature Extraction (Fuses BOTH Fitted Shapes + Sharp Corners!) ---
         emit_progress(
             &app_handle,
             t0,
@@ -550,10 +743,10 @@ async fn run_remesh(
             2,
             total_steps,
             match params.method.as_str() {
-                "smart_auto" => "Auto-fitting planes, cylinders, spheres & guide loops...",
-                "normal_patch" => "Clustering similar normals into smooth patches...",
-                "ribbon_first" => "Extracting Pinch-Skeleton crease ribbons...",
-                _ => "Analyzing curvature & Pinch-Skeleton loops...",
+                "smart_auto" => "Auto-fitting shapes, corners & unified quad-loop regions...",
+                "normal_patch" => "Fusing normal patches, fitted shapes & sharp corners...",
+                "ribbon_first" => "Fusing Pinch-Skeleton ribbons with fitted shapes...",
+                _ => "Analyzing fitted shapes, curvature & Pinch-Skeleton corners...",
             },
         );
 
@@ -566,20 +759,20 @@ async fn run_remesh(
 
         let mut feature_polylines: Vec<Vec<Vec3>> = guides.clone();
         let mut pinch_polylines: Vec<Vec<Vec3>> = Vec::new();
-        let mut patch_count = 0usize;
-        let mut smart_analysis: Option<ShapeAnalysis> = None;
 
-        if params.method == "smart_auto" || params.method == "minimum_auto" {
-            let analysis = analyze_mesh_shapes(feat_src, params.use_symmetry);
-            patch_count = analysis.primitives.len();
-            if params.lock_sharp_loops {
-                feature_polylines.extend(analysis.auto_guides.iter().cloned());
-            }
-            let _ = app_handle.emit("shape-analysis-ready", &analysis.summary);
-            smart_analysis = Some(analysis);
-        } else if params.method == "normal_patch" {
+        // ALWAYS run unified Shape + Corner analysis so ALL methods benefit from BOTH
+        // fitted primitives (planes/cylinders/Auto-OBB) AND sharp corners/bevel ridges!
+        let analysis = analyze_mesh_shapes(feat_src, params.use_symmetry);
+        let mut patch_count = analysis.primitives.len();
+        let _ = app_handle.emit("shape-analysis-ready", &analysis.summary);
+
+        if params.lock_sharp_loops {
+            feature_polylines.extend(analysis.auto_guides.iter().cloned());
+        }
+
+        if params.method == "normal_patch" {
             let (borders, _, p_cnt) = compute_normal_cluster_patches(feat_src, params.patch_angle);
-            patch_count = p_cnt;
+            patch_count = p_cnt.max(patch_count);
             if params.lock_sharp_loops {
                 feature_polylines.extend(extract_edge_chains(feat_src, &borders));
             }
@@ -594,7 +787,7 @@ async fn run_remesh(
             if params.lock_sharp_loops {
                 feature_polylines.extend(pinch_polylines.clone());
             }
-        } else if params.lock_sharp_loops {
+        } else if params.method == "adaptive_3to1" && params.lock_sharp_loops {
             let (pinch, _) = compute_curvature_and_pinch_skeleton(
                 feat_src,
                 params.pinch_angle,
@@ -604,19 +797,28 @@ async fn run_remesh(
             feature_polylines.extend(extract_edge_chains(feat_src, &pinch));
         }
 
+        let smart_analysis: Option<ShapeAnalysis> = Some(analysis);
+
         if cancel.load(Ordering::Relaxed) {
             return Err("Cancelled by user.".into());
         }
 
         // Compute style-adapted base cage density so output tightly tracks Target Faces!
+        let is_hard_surface_smart = params.method == "smart_auto"
+            && matches!(
+                smart_analysis.as_ref().map(|a| a.style),
+                Some(MeshStyle::HardSurface)
+            );
         let base_faces = match params.method.as_str() {
             "smart_auto" => {
                 let div = match smart_analysis.as_ref().map(|a| a.style) {
+                    // Hard-Surface uses clean orthogonal flow + conformal quad-loop pillowing (~+12–18% quads)
+                    // instead of patchy 3-to-1 bevel specks!
                     Some(MeshStyle::HardSurface) => {
-                        if params.draft_mode { 1.7 } else { 2.1 }
+                        if params.draft_mode { 1.15 } else { 1.18 }
                     }
                     Some(MeshStyle::Hybrid) => {
-                        if params.draft_mode { 1.6 } else { 1.9 }
+                        if params.draft_mode { 1.6 } else { 1.95 }
                     }
                     Some(MeshStyle::Organic) => {
                         if params.draft_mode { 1.6 } else { 1.9 }
@@ -627,17 +829,21 @@ async fn run_remesh(
             }
             "adaptive_3to1" => {
                 let div = if params.adaptive_passes <= 1 || params.draft_mode {
-                    2.2
+                    2.35
                 } else {
-                    3.6
+                    3.8
                 };
                 ((target_faces as f32) / div).max(120.0) as usize
             }
             "normal_patch" if params.patch_adaptive_refine && !params.draft_mode => {
-                ((target_faces as f32) / 2.0).max(120.0) as usize
+                ((target_faces as f32) / 2.15).max(120.0) as usize
+            }
+            "ribbon_first" | "normal_patch" if !params.draft_mode => {
+                ((target_faces as f32) / 1.16).max(120.0) as usize
             }
             _ => target_faces,
         };
+        let _ = is_hard_surface_smart;
 
         // --- STEP 3: Base Pure-Quad Solve (full-res scan + Auto-OBB Principal-Frame Surface Nets) ---
         let align_frame = smart_analysis.as_ref().and_then(|a| a.principal_frame);
@@ -773,52 +979,101 @@ async fn run_remesh(
             return Err("Cancelled by user.".into());
         }
 
-        // --- STEP 4: Method-Specific Out-of-the-Box Topology Stage ---
+        // --- STEP 4: Method-Specific Out-of-the-Box Topology Stage + Conformal Pure-Quad Loop Pillowing ---
+        let used_direct_exact = params.solver == "direct_exact"
+            || (params.solver == "auto"
+                && crate::engine::direct_quad::has_sharp_cad_features(work_ref));
+        let mut pillow_seam_mask: Option<Vec<bool>> = None;
+
         if params.method == "minimum_auto" {
             // Already ran error-driven adaptive growth + flat-strip collapsing in Step 3!
         } else if params.method == "smart_auto" {
-            // If Surface Nets ran on a large scan with flat planes, snap planes/corners crisp!
-            if let Some(sa) = &smart_analysis {
-                if params.solver != "direct_exact"
-                    && !crate::engine::direct_quad::has_sharp_cad_features(work_ref)
-                    && sa.summary.plane_count > 0
-                {
-                    snap_cage_to_fitted_planes(&mut quad_mesh, &src_bvh, sa, src_mesh.bbox_diag());
-                }
-            }
-            let (auto_steep, auto_cap) = match smart_analysis.as_ref().map(|a| a.style) {
-                Some(MeshStyle::HardSurface) => (12.0, 0.45),
-                Some(MeshStyle::Hybrid) => (10.5, 0.50),
-                Some(MeshStyle::Organic) => (9.5, 0.52),
-                Some(MeshStyle::OpenShell) | None => (11.0, 0.46),
-            };
-            emit_progress(
-                &app_handle,
-                t0,
-                0.74,
-                4,
-                total_steps,
-                "Smart Auto: adaptive 3-to-1 curve refinement & shape seam lock...",
+            let is_hard_surface = matches!(
+                smart_analysis.as_ref().map(|a| a.style),
+                Some(MeshStyle::HardSurface)
             );
-            let (next_m, r_cnt) = adaptive_quad_3to1_refine(
-                &quad_mesh,
-                &src_bvh,
-                auto_steep,
-                auto_cap,
-                Some(target_faces),
-                &cancel,
-            )?;
-            quad_mesh = next_m;
-            refined_count += r_cnt;
+            if is_hard_surface && !used_direct_exact && !params.draft_mode {
+                // Hard-Surface / CAD (bevels, bosses, bowls, planes):
+                // Skip patchy 3-to-1 corner specks! Run Conformal Pure-Quad Loop Pillowing across
+                // BOTH fitted shapes AND sharp corners for continuous flowing quad loops!
+                if let Some(sa) = &smart_analysis {
+                    emit_progress(
+                        &app_handle,
+                        t0,
+                        0.74,
+                        4,
+                        total_steps,
+                        "Smart Auto: inserting conformal quad loops around shapes & corners...",
+                    );
+                    let prep = pillow_unified_feature_loops(
+                        &mut quad_mesh,
+                        &src_bvh,
+                        feat_src,
+                        sa,
+                        &feature_polylines,
+                        true,
+                    );
+                    refined_count += prep.pillowed_quads;
+                    if prep.seam_verts > 0 {
+                        pillow_seam_mask = Some(prep.seam_mask);
+                    } else if sa.summary.plane_count > 0 {
+                        snap_cage_to_fitted_planes(&mut quad_mesh, &src_bvh, sa, src_mesh.bbox_diag());
+                    }
+                }
+            } else {
+                // Hybrid / Organic / OpenShell: adaptive 3-to-1 curve refinement + conformal seam loops!
+                let (auto_steep, auto_cap) = match smart_analysis.as_ref().map(|a| a.style) {
+                    Some(MeshStyle::HardSurface) => (12.0, 0.45),
+                    Some(MeshStyle::Hybrid) => (10.5, 0.48),
+                    Some(MeshStyle::Organic) => (9.5, 0.52),
+                    Some(MeshStyle::OpenShell) | None => (11.0, 0.46),
+                };
+                emit_progress(
+                    &app_handle,
+                    t0,
+                    0.74,
+                    4,
+                    total_steps,
+                    "Smart Auto: adaptive 3-to-1 curve refinement & shape seam lock...",
+                );
+                let (next_m, r_cnt) = adaptive_quad_3to1_refine(
+                    &quad_mesh,
+                    &src_bvh,
+                    auto_steep,
+                    auto_cap,
+                    Some(target_faces),
+                    &cancel,
+                )?;
+                quad_mesh = next_m;
+                refined_count += r_cnt;
 
-            if let Some(sa) = &smart_analysis {
-                if !sa.auto_guides.is_empty() {
-                    let s_str = if sa.style == MeshStyle::HardSurface {
-                        0.62
-                    } else {
-                        0.45
-                    };
-                    snap_mesh_to_guides(&mut quad_mesh, &src_bvh, &sa.auto_guides, s_str);
+                if let Some(sa) = &smart_analysis {
+                    if !used_direct_exact
+                        && !params.draft_mode
+                        && params.lock_sharp_loops
+                        && sa.region_count >= 2
+                        && matches!(sa.style, MeshStyle::Hybrid | MeshStyle::HardSurface)
+                    {
+                        let prep = pillow_unified_feature_loops(
+                            &mut quad_mesh,
+                            &src_bvh,
+                            feat_src,
+                            sa,
+                            &feature_polylines,
+                            false,
+                        );
+                        refined_count += prep.pillowed_quads;
+                        if prep.seam_verts > 0 {
+                            pillow_seam_mask = Some(prep.seam_mask);
+                        }
+                    } else if !sa.auto_guides.is_empty() {
+                        let s_str = if sa.style == MeshStyle::HardSurface {
+                            0.62
+                        } else {
+                            0.45
+                        };
+                        snap_mesh_to_guides(&mut quad_mesh, &src_bvh, &sa.auto_guides, s_str);
+                    }
                 }
             }
         } else if params.method == "adaptive_3to1" {
@@ -831,7 +1086,7 @@ async fn run_remesh(
                 emit_progress(
                     &app_handle,
                     t0,
-                    0.70 + (p_idx as f32) * 0.08,
+                    0.68 + (p_idx as f32) * 0.07,
                     4,
                     total_steps,
                     format!(
@@ -851,9 +1106,9 @@ async fn run_remesh(
                     params.adaptive_density_cap * 0.45
                 };
                 let pass_budget = if p_idx + 1 == passes {
-                    Some(target_faces)
+                    Some((target_faces as f32 * 0.90) as usize)
                 } else {
-                    Some((target_faces as f32 * 0.65) as usize)
+                    Some((target_faces as f32 * 0.62) as usize)
                 };
                 let (next_m, r_cnt) = adaptive_quad_3to1_refine(
                     &quad_mesh,
@@ -866,11 +1121,68 @@ async fn run_remesh(
                 quad_mesh = next_m;
                 refined_count += r_cnt;
             }
+            // Add conformal quad buffer loops along unified shapes + corners so rims & bevels flow cleanly!
+            if let Some(sa) = &smart_analysis {
+                if !used_direct_exact
+                    && !params.draft_mode
+                    && params.lock_sharp_loops
+                    && sa.region_count >= 2
+                {
+                    emit_progress(
+                        &app_handle,
+                        t0,
+                        0.82,
+                        4,
+                        total_steps,
+                        "Adaptive 3-to-1: inserting conformal quad loops along shapes & corners...",
+                    );
+                    let prep = pillow_unified_feature_loops(
+                        &mut quad_mesh,
+                        &src_bvh,
+                        feat_src,
+                        sa,
+                        &feature_polylines,
+                        hard_surface_mode,
+                    );
+                    refined_count += prep.pillowed_quads;
+                    if prep.seam_verts > 0 {
+                        pillow_seam_mask = Some(prep.seam_mask);
+                    }
+                }
+            }
         } else if params.method == "ribbon_first" {
+            if let Some(sa) = &smart_analysis {
+                if !used_direct_exact
+                    && !params.draft_mode
+                    && params.lock_sharp_loops
+                    && sa.region_count >= 2
+                {
+                    emit_progress(
+                        &app_handle,
+                        t0,
+                        0.72,
+                        4,
+                        total_steps,
+                        "Ribbon-First: inserting conformal quad loops along shapes & creases...",
+                    );
+                    let prep = pillow_unified_feature_loops(
+                        &mut quad_mesh,
+                        &src_bvh,
+                        feat_src,
+                        sa,
+                        &feature_polylines,
+                        hard_surface_mode,
+                    );
+                    refined_count += prep.pillowed_quads;
+                    if prep.seam_verts > 0 {
+                        pillow_seam_mask = Some(prep.seam_mask);
+                    }
+                }
+            }
             emit_progress(
                 &app_handle,
                 t0,
-                0.76,
+                0.78,
                 4,
                 total_steps,
                 "Ribbon-First: pinning crease ribbons & drifting poles into flat zones...",
@@ -883,40 +1195,73 @@ async fn run_remesh(
                 params.guide_snap_strength,
                 params.pin_relax_boundaries,
             );
-        } else if params.method == "normal_patch" && params.patch_adaptive_refine && !params.draft_mode {
-            emit_progress(
-                &app_handle,
-                t0,
-                0.76,
-                4,
-                total_steps,
-                "Normal-Patches: refining curved patches (keeping flat planes coarse)...",
-            );
-            let (next_m, r_cnt) = adaptive_quad_3to1_refine(
-                &quad_mesh,
-                &src_bvh,
-                params.steep_angle * 1.15,
-                0.45,
-                Some(target_faces),
-                &cancel,
-            )?;
-            quad_mesh = next_m;
-            refined_count += r_cnt;
+        } else if params.method == "normal_patch" {
+            if params.patch_adaptive_refine && !params.draft_mode {
+                emit_progress(
+                    &app_handle,
+                    t0,
+                    0.74,
+                    4,
+                    total_steps,
+                    "Normal-Patches: refining curved patches (keeping flat planes coarse)...",
+                );
+                let (next_m, r_cnt) = adaptive_quad_3to1_refine(
+                    &quad_mesh,
+                    &src_bvh,
+                    params.steep_angle * 1.15,
+                    0.45,
+                    Some((target_faces as f32 * 0.90) as usize),
+                    &cancel,
+                )?;
+                quad_mesh = next_m;
+                refined_count += r_cnt;
+            }
+            if let Some(sa) = &smart_analysis {
+                if !used_direct_exact
+                    && !params.draft_mode
+                    && params.lock_sharp_loops
+                    && sa.region_count >= 2
+                {
+                    emit_progress(
+                        &app_handle,
+                        t0,
+                        0.82,
+                        4,
+                        total_steps,
+                        "Normal-Patches: inserting conformal quad border loops...",
+                    );
+                    let prep = pillow_unified_feature_loops(
+                        &mut quad_mesh,
+                        &src_bvh,
+                        feat_src,
+                        sa,
+                        &feature_polylines,
+                        hard_surface_mode,
+                    );
+                    refined_count += prep.pillowed_quads;
+                    if prep.seam_verts > 0 {
+                        pillow_seam_mask = Some(prep.seam_mask);
+                    }
+                }
+            }
         }
 
-        // Snap & LOCK remeshed edge loops firmly onto user-painted guides AND lock sharp creases/corners
-        // so Step 5 relaxation & Live Polish NEVER round off sharp 90° edges or corners!
-        let mut combined_pinned: Option<Vec<bool>> =
-            if !guides.is_empty() && params.guide_snap_strength > 0.0 {
-                Some(snap_and_pin_mesh_to_guides(
-                    &mut quad_mesh,
-                    &src_bvh,
-                    &guides,
-                    params.guide_snap_strength,
-                ))
-            } else {
-                None
-            };
+        // Snap & LOCK remeshed edge loops firmly onto user-painted guides AND lock pillowed feature loops
+        // + sharp creases/corners so Step 5 relaxation & Live Polish NEVER blur clean loops!
+        let mut combined_pinned: Option<Vec<bool>> = pillow_seam_mask;
+
+        if !guides.is_empty() && params.guide_snap_strength > 0.0 {
+            let gp = snap_and_pin_mesh_to_guides(
+                &mut quad_mesh,
+                &src_bvh,
+                &guides,
+                params.guide_snap_strength,
+            );
+            let mask = combined_pinned.get_or_insert_with(|| vec![false; quad_mesh.positions.len()]);
+            for i in 0..mask.len().min(gp.len()) {
+                mask[i] |= gp[i];
+            }
+        }
 
         if params.lock_sharp_loops {
             let (sharp_v, corner_v) = detect_sharp_vertices(&quad_mesh, 22.0f32.to_radians());
@@ -953,44 +1298,52 @@ async fn run_remesh(
                 guide_pinned.as_deref(),
             );
         }
+        // Detail projection snaps final vertices cleanly onto the highest-res reference surface
+        // (for Minimum Auto in Pass 2+, project onto the clean working base to preserve zero-waste flats,
+        // while PBR baking & UVs always sample the original highest-res scan!)
+        let detail_bvh = if params.method == "minimum_auto" {
+            &src_bvh
+        } else {
+            &bake_bvh
+        };
         if params.detail_projection {
-            project_onto_bvh(&mut quad_mesh, &src_bvh);
+            project_onto_bvh(&mut quad_mesh, detail_bvh);
         }
         let micro_lvls = params.micro_detail_levels.min(2);
         for _ in 0..micro_lvls {
             quad_mesh = midpoint_pure_quad_subdivide(&quad_mesh);
             if params.detail_projection {
-                project_onto_bvh(&mut quad_mesh, &src_bvh);
+                project_onto_bvh(&mut quad_mesh, &bake_bvh);
             }
             if !guides.is_empty() && params.guide_snap_strength > 0.0 {
                 let _ = snap_and_pin_mesh_to_guides(
                     &mut quad_mesh,
-                    &src_bvh,
+                    &bake_bvh,
                     &guides,
                     params.guide_snap_strength,
                 );
             }
         }
-        if src_mesh.colors.is_some() {
-            transfer_vertex_colors_from_bvh(&mut quad_mesh, &src_bvh);
+        if high_res_has_colors {
+            transfer_vertex_colors_from_bvh(&mut quad_mesh, &bake_bvh);
         }
 
         // --- STEP 6: UV Preservation (Reuse Original PBR) OR Auto-Unwrap + Full High-to-Low PBR Bake ---
-        // Skipped automatically in Draft mode or when Texture Mode is "none" (Fastest)!
+        // ALWAYS bakes & transfers directly from `bake_bvh` (Original Highest-Res Scan + 8K Textures)!
         let mut out_pbr = PbrTextureSet::default();
         let mut out_is_baked = false;
         let mut tex_tag = String::new();
 
-        if !params.draft_mode && params.texture_mode == "reuse" && src_bvh.has_uvs() {
+        if !params.draft_mode && params.texture_mode == "reuse" && bake_bvh.has_uvs() {
             emit_progress(
                 &app_handle,
                 t0,
                 0.96,
                 5,
                 total_steps,
-                "Transferring seam-safe UVs to reuse original texture...",
+                "Transferring seam-safe UVs from original high-res scan...",
             );
-            transfer_uvs_from_bvh(&mut quad_mesh, &src_bvh);
+            transfer_uvs_from_bvh(&mut quad_mesh, &bake_bvh);
             out_pbr = src_pbr.clone();
             tex_tag = " • UVs Preserved".to_string();
         } else if !params.draft_mode && params.texture_mode == "bake" {
@@ -1009,7 +1362,7 @@ async fn run_remesh(
                 5,
                 total_steps,
                 format!(
-                    "Auto-unwrapping UVs & baking {}×{} PBR ({})...",
+                    "Auto-unwrapping UVs & baking {}×{} PBR ({}) from high-res scan...",
                     bake_res,
                     bake_res,
                     maps_desc.join("+")
@@ -1018,7 +1371,7 @@ async fn run_remesh(
             auto_unwrap_smart_uvs(&mut quad_mesh, 48.0);
             out_pbr = bake_pbr_maps(
                 &quad_mesh,
-                &src_bvh,
+                &bake_bvh,
                 &src_pbr,
                 PbrBakeOptions {
                     resolution: bake_res,
@@ -1026,19 +1379,33 @@ async fn run_remesh(
                     bake_ao: params.bake_ao,
                     ao_samples: params.ao_samples.clamp(4, 64),
                     multiply_ao_into_albedo: params.multiply_ao_into_albedo,
-                    has_source_vertex_colors: src_mesh.colors.is_some(),
+                    has_source_vertex_colors: high_res_has_colors,
                 },
             );
             out_is_baked = true;
-            tex_tag = format!(" • Baked {}px ({})", bake_res, maps_desc.join("+"));
+            tex_tag = if pass_number > 1 {
+                format!(
+                    " • Baked {}px ({} from {} High-Res)",
+                    bake_res,
+                    maps_desc.join("+"),
+                    high_res_faces
+                )
+            } else {
+                format!(" • Baked {}px ({})", bake_res, maps_desc.join("+"))
+            };
         }
 
         let result_name = format!("{}_SmartQuad", src_name);
         let elapsed_secs = t0.elapsed().as_secs_f32();
-        let mut solver_label = if src_bvh.is_gpu_accelerated() {
-            format!("{} • GPU", solver_used)
+        let pass_prefix = if pass_number > 1 {
+            format!("Pass {} • ", pass_number)
         } else {
-            solver_used
+            String::new()
+        };
+        let mut solver_label = if bake_bvh.is_gpu_accelerated() {
+            format!("{}{} • GPU", pass_prefix, solver_used)
+        } else {
+            format!("{}{}", pass_prefix, solver_used)
         };
         if !guides.is_empty() && params.guide_snap_strength > 0.0 {
             solver_label.push_str(&format!(
@@ -1416,6 +1783,11 @@ async fn smooth_guide_stroke(
 
 #[tauri::command]
 fn get_shape_summary(state: State<'_, AppState>) -> Option<ShapeSummary> {
+    if let Some(wb) = state.working_base.lock().unwrap().as_ref() {
+        if let Some(s) = wb.shape_summary.lock().unwrap().clone() {
+            return Some(s);
+        }
+    }
     let guard = state.source.lock().unwrap();
     guard
         .as_ref()
@@ -1455,6 +1827,8 @@ pub fn run() {
             raycast_surface_rays,
             smooth_guide_stroke,
             load_mesh_file,
+            promote_result_to_working_base,
+            reset_working_base,
             compute_heatmap_preview,
             run_remesh,
             cancel_remesh,

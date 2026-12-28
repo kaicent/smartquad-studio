@@ -82,11 +82,17 @@ pub struct ShapeAnalysis {
     pub face_prim_id: Vec<Option<usize>>,
     /// Per-face primitive kind
     pub face_kind: Vec<PrimitiveKind>,
+    /// Per-face unified feature region ID (fuses BOTH fitted shapes AND sharp creases/corners!)
+    pub face_region_id: Vec<u32>,
+    /// Number of unified feature regions
+    pub region_count: usize,
     /// Seam edges separating different fitted shapes (or shape vs freeform)
     pub seam_edges: FxHashSet<(u32, u32)>,
+    /// Sharp crease / corner rim edges (dihedral >= 26°) + Pinch-Skeleton ridges
+    pub corner_edges: FxHashSet<(u32, u32)>,
     /// Cylinder collars / cross-section flow rings
     pub ring_loops: Vec<Vec<Vec3>>,
-    /// Clean, filtered macro 3D guide curves ready for the remesher
+    /// Clean, filtered macro 3D guide curves ready for the remesher (fused shapes + corners!)
     pub auto_guides: Vec<Vec<Vec3>>,
     /// Principal orthogonal orientation frame (world -> aligned = frame.transpose())
     pub principal_frame: Option<Mat3>,
@@ -943,7 +949,10 @@ pub fn analyze_mesh_shapes(mesh: &PolyMesh, use_symmetry_x: bool) -> ShapeAnalys
             primitives: Vec::new(),
             face_prim_id: Vec::new(),
             face_kind: Vec::new(),
+            face_region_id: Vec::new(),
+            region_count: 0,
             seam_edges: FxHashSet::default(),
+            corner_edges: FxHashSet::default(),
             ring_loops: Vec::new(),
             auto_guides: Vec::new(),
             principal_frame: None,
@@ -1290,9 +1299,12 @@ pub fn analyze_mesh_shapes(mesh: &PolyMesh, use_symmetry_x: bool) -> ShapeAnalys
     }
 
     // =========================================================================
-    // 3. EXTRACT CLEAN MACRO SEAMS & CYLINDER COLLAR RINGS (NO TINY SCRAPS!)
+    // 3. UNIFIED DUAL FEATURE FUSION: FITTED SHAPES + SHARP CORNERS / PINCH RIDGES
     // =========================================================================
+    let cos_sharp_rim = 26.0f32.to_radians().cos();
+    let mut sharp_rim_edges: FxHashSet<(u32, u32)> = FxHashSet::default();
     let mut seam_edges: FxHashSet<(u32, u32)> = FxHashSet::default();
+
     for (&ek, fs) in &ef {
         if fs.len() == 2 {
             let p0 = face_prim_id[fs[0]];
@@ -1300,7 +1312,35 @@ pub fn analyze_mesh_shapes(mesh: &PolyMesh, use_symmetry_x: bool) -> ShapeAnalys
             if p0 != p1 && (p0.is_some() || p1.is_some()) {
                 seam_edges.insert(ek);
             }
+            if raw_normals[fs[0]].dot(raw_normals[fs[1]]) < cos_sharp_rim {
+                sharp_rim_edges.insert(ek);
+            }
         } else if fs.len() == 1 {
+            seam_edges.insert(ek);
+        }
+    }
+
+    // ALWAYS run Pinch-Skeleton corner/ridge detection across ALL mesh styles (including Hard-Surface!)
+    // so both fitted shapes AND sharp corners/bevel ridges work together!
+    let (pinch_edges, _) = compute_curvature_and_pinch_skeleton(mesh, 22.0, 12.0, 0.22);
+    let mut corner_edges: FxHashSet<(u32, u32)> = sharp_rim_edges.clone();
+    corner_edges.extend(pinch_edges.iter().copied());
+
+    // Build Unified Feature Regions on `mesh` by flood-filling connected face patches separated by
+    // EITHER a fitted-shape boundary OR a sharp corner/rim crease (>= 26°).
+    let (face_region_id, region_count) = build_unified_feature_regions(
+        n_faces,
+        &ef,
+        &face_prim_id,
+        &raw_normals,
+        &f_areas,
+        total_area,
+        cos_sharp_rim,
+    );
+
+    // Promote every unified region boundary edge into `seam_edges` so guide extraction covers both!
+    for (&ek, fs) in &ef {
+        if fs.len() == 2 && face_region_id[fs[0]] != face_region_id[fs[1]] {
             seam_edges.insert(ek);
         }
     }
@@ -1332,7 +1372,7 @@ pub fn analyze_mesh_shapes(mesh: &PolyMesh, use_symmetry_x: bool) -> ShapeAnalys
     }
 
     // =========================================================================
-    // 4. STYLE CLASSIFICATION + FILTERED MACRO AUTO-GUIDES (MAX 36 CLEAN LOOPS!)
+    // 4. STYLE CLASSIFICATION + FUSED SHAPE & CORNER MACRO AUTO-GUIDES
     // =========================================================================
     let mut prim_area = 0.0f32;
     let mut plane_area = 0.0f32;
@@ -1374,31 +1414,46 @@ pub fn analyze_mesh_shapes(mesh: &PolyMesh, use_symmetry_x: bool) -> ShapeAnalys
         MeshStyle::Organic
     };
 
-    // Rank & prune guide chains: drop tiny noisy fragments (< 7% bbox_diag) and keep ONLY
-    // the top MAX_AUTO_GUIDES longest, cleanest macro loops!
-    let min_guide_len = diag * 0.07;
+    // Rank & fuse guide chains from BOTH sharp corners/rims AND fitted shape seams/rings!
+    let min_guide_len = diag * 0.06;
     let mut scored_guides: Vec<(f32, Vec<Vec3>)> = Vec::new();
 
-    for chain in extract_edge_chains(mesh, &seam_edges) {
+    // Priority 1 (2.0x): Explicit sharp crease rims (boss collars, bowl rims, hard steps)
+    for chain in extract_edge_chains(mesh, &sharp_rim_edges) {
         let len = polyline_length(&chain);
-        if chain.len() >= 4 && len >= min_guide_len {
-            // Shape-intersection seams get a 1.5x priority boost
-            scored_guides.push((len * 1.5, chain));
+        if chain.len() >= 4 && len >= min_guide_len * 0.75 {
+            scored_guides.push((len * 2.0, chain));
         }
     }
+    // Priority 2 (1.6x): Fitted-shape intersection seams (plane-to-bevel, plane-to-cylinder)
+    let pure_shape_seams: FxHashSet<(u32, u32)> = seam_edges
+        .iter()
+        .copied()
+        .filter(|e| !sharp_rim_edges.contains(e))
+        .collect();
+    for chain in extract_edge_chains(mesh, &pure_shape_seams) {
+        let len = polyline_length(&chain);
+        if chain.len() >= 4 && len >= min_guide_len {
+            scored_guides.push((len * 1.6, chain));
+        }
+    }
+    // Priority 3 (1.4x): Macro cylinder/tube collar flow rings
     for ring in &ring_loops {
         let len = polyline_length(ring);
         if len >= min_guide_len * 0.7 {
             scored_guides.push((len * 1.4, ring.clone()));
         }
     }
-    if matches!(style, MeshStyle::Organic | MeshStyle::Hybrid | MeshStyle::OpenShell) {
-        let (pinch_edges, _) = compute_curvature_and_pinch_skeleton(mesh, 28.0, 12.0, 0.22);
-        for chain in extract_edge_chains(mesh, &pinch_edges) {
-            let len = polyline_length(&chain);
-            if chain.len() >= 6 && len >= diag * 0.10 {
-                scored_guides.push((len, chain));
-            }
+    // Priority 4 (1.15x): Pinch-Skeleton corner/bevel ridges not already covered by sharp rims/seams
+    let extra_pinch: FxHashSet<(u32, u32)> = pinch_edges
+        .iter()
+        .copied()
+        .filter(|e| !seam_edges.contains(e) && !sharp_rim_edges.contains(e))
+        .collect();
+    for chain in extract_edge_chains(mesh, &extra_pinch) {
+        let len = polyline_length(&chain);
+        if chain.len() >= 5 && len >= diag * 0.085 {
+            scored_guides.push((len * 1.15, chain));
         }
     }
 
@@ -1427,13 +1482,132 @@ pub fn analyze_mesh_shapes(mesh: &PolyMesh, use_symmetry_x: bool) -> ShapeAnalys
         primitives,
         face_prim_id,
         face_kind,
+        face_region_id,
+        region_count,
         seam_edges,
+        corner_edges,
         ring_loops,
         auto_guides,
         principal_frame,
         primitive_coverage,
         summary,
     }
+}
+
+/// Partitions `mesh` into clean macro feature regions combining **BOTH** fitted geometric shapes
+/// (planes, cylinders/bevels, spheres) **AND** sharp corner/rim creases (`>= 26°`), then absorbs
+/// tiny noise islands (`< 0.35%` area) into their dominant smooth neighbor so loop pillowing
+/// operates strictly on meaningful structural regions!
+fn build_unified_feature_regions(
+    n_faces: usize,
+    ef: &FxHashMap<(u32, u32), Vec<usize>>,
+    face_prim_id: &[Option<usize>],
+    raw_normals: &[Vec3],
+    f_areas: &[f32],
+    total_area: f32,
+    cos_sharp: f32,
+) -> (Vec<u32>, usize) {
+    if n_faces == 0 {
+        return (Vec::new(), 0);
+    }
+
+    // Build face adjacency with barrier flags (blocked if different primitive OR sharp crease)
+    let mut adj: Vec<Vec<(usize, bool, bool)>> = vec![Vec::new(); n_faces];
+    for fs in ef.values() {
+        if fs.len() == 2 {
+            let f0 = fs[0];
+            let f1 = fs[1];
+            let diff_prim = face_prim_id[f0] != face_prim_id[f1];
+            let is_sharp = raw_normals[f0].dot(raw_normals[f1]) < cos_sharp;
+            adj[f0].push((f1, diff_prim, is_sharp));
+            adj[f1].push((f0, diff_prim, is_sharp));
+        }
+    }
+
+    // 1. Connected-component flood fill across non-barrier edges
+    let mut region = vec![u32::MAX; n_faces];
+    let mut reg_areas: Vec<f32> = Vec::new();
+    let mut reg_faces: Vec<Vec<usize>> = Vec::new();
+    let mut q = VecDeque::new();
+
+    for start in 0..n_faces {
+        if region[start] != u32::MAX {
+            continue;
+        }
+        let rid = reg_areas.len() as u32;
+        region[start] = rid;
+        q.push_back(start);
+        let mut area = 0.0f32;
+        let mut faces = Vec::new();
+        while let Some(cur) = q.pop_front() {
+            area += f_areas[cur];
+            faces.push(cur);
+            for &(nb, diff_prim, is_sharp) in &adj[cur] {
+                if !diff_prim && !is_sharp && region[nb] == u32::MAX {
+                    region[nb] = rid;
+                    q.push_back(nb);
+                }
+            }
+        }
+        reg_areas.push(area);
+        reg_faces.push(faces);
+    }
+
+    // 2. Absorb tiny noisy fragments (< 0.35% total area or < 3 faces) into their best neighbor
+    let min_keep_area = total_area * 0.0035;
+    let mut order: Vec<usize> = (0..reg_areas.len()).collect();
+    order.sort_by(|&a, &b| {
+        reg_areas[a]
+            .partial_cmp(&reg_areas[b])
+            .unwrap_or(Ordering::Equal)
+    });
+
+    for r_idx in order {
+        if reg_faces[r_idx].is_empty() {
+            continue;
+        }
+        if reg_areas[r_idx] >= min_keep_area && reg_faces[r_idx].len() >= 3 {
+            continue;
+        }
+        // Score neighbor regions (prefer non-sharp shared boundaries!)
+        let mut nb_scores: FxHashMap<u32, f32> = FxHashMap::default();
+        for &fi in &reg_faces[r_idx] {
+            for &(nb, _, is_sharp) in &adj[fi] {
+                let nr = region[nb];
+                if nr != r_idx as u32 {
+                    let w = if is_sharp { 0.25 } else { 2.0 };
+                    *nb_scores.entry(nr).or_insert(0.0) += w;
+                }
+            }
+        }
+        if let Some((&best_nb, _)) = nb_scores
+            .iter()
+            .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(Ordering::Equal))
+        {
+            let moving = std::mem::take(&mut reg_faces[r_idx]);
+            let add_a = reg_areas[r_idx];
+            reg_areas[r_idx] = 0.0;
+            reg_areas[best_nb as usize] += add_a;
+            for fi in moving {
+                region[fi] = best_nb;
+                reg_faces[best_nb as usize].push(fi);
+            }
+        }
+    }
+
+    // 3. Compact region IDs cleanly to 0..region_count
+    let mut remap: FxHashMap<u32, u32> = FxHashMap::default();
+    let mut next_id = 0u32;
+    for r in &mut region {
+        let mapped = *remap.entry(*r).or_insert_with(|| {
+            let id = next_id;
+            next_id += 1;
+            id
+        });
+        *r = mapped;
+    }
+
+    (region, next_id as usize)
 }
 
 fn compute_principal_frame(

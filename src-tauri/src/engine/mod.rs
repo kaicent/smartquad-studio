@@ -7,6 +7,7 @@ pub mod heal;
 pub mod io;
 pub mod mesh;
 pub mod minimal;
+pub mod pillowing;
 pub mod remesh;
 pub mod shapes;
 pub mod uv;
