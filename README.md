@@ -33,3 +33,6 @@ npm run tauri dev
 npm run tauri build
 ```
 The compiled installer & standalone `.exe` will be created in `src-tauri/target/release/`.
+
+## License
+Dual-licensed under **GNU AGPL v3.0** ([LICENSE](./LICENSE)) and a **Commercial License** for closed-source studio/vendor integration. See [LICENSING.md](./LICENSING.md) for details. Artwork (meshes, UVs, and textures) exported with the application belongs 100% to the user.
