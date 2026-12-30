@@ -114,7 +114,7 @@
           </span>
           <span class="font-headline font-bold text-title-sm tracking-tight text-ink">SmartQuad Studio</span>
           <span
-            class="font-mono text-label-sm px-2 py-0.5 rounded-sm bg-surface-alt border border-rule text-ink-muted">v1.1
+            class="font-mono text-label-sm px-2 py-0.5 rounded-sm bg-surface-alt border border-rule text-ink-muted">v1.2
             RUST</span>
         </a>
 
@@ -159,13 +159,14 @@
 
             <p class="text-body-lg text-ink-muted text-pretty max-w-prose">
               Convert multi-million-polygon 3D scans, organic sculpts, and sharp mechanical CAD into 100% pure-quad
-              meshes with automatic shape recognition, 3D loop painting, and built-in 4K PBR baking.
+              SubD-ready topology with automatic shape, hole &amp; cutout recognition, 3D loop painting, and built-in 4K
+              PBR baking.
             </p>
 
             <div class="flex flex-wrap items-center gap-3 pt-1">
               <a href="#download"
                 class="inline-flex items-center gap-2 px-6 py-3 rounded-sm bg-ink text-on-dark font-headline font-semibold text-body-md hover:opacity-90 transition-opacity">
-                Get SmartQuad v1.1
+                Get SmartQuad v1.2
                 <span class="material-symbols-outlined text-body-md">download</span>
               </a>
               <a href="#solvers"
@@ -270,9 +271,10 @@
               <div class="p-5 rounded-md bg-ground border border-rule flex items-start gap-4">
                 <span class="material-symbols-outlined text-accent text-headline-md shrink-0">view_in_ar</span>
                 <div>
-                  <h3 class="font-headline font-semibold text-title-sm text-ink">Surface &amp; Shape Recognition</h3>
-                  <p class="text-body-md text-ink-muted mt-1">Finds flat walls, machined flanges, cylinders, and tapered
-                    pipes at any 3D angle to guide clean ring loops.</p>
+                  <h3 class="font-headline font-semibold text-title-sm text-ink">Shapes, Holes, Cutouts &amp; Curves</h3>
+                  <p class="text-body-md text-ink-muted mt-1">Automatically detects flat decks, cylinders, circular
+                    mounting holes, polygonal cutouts, straight ribs, and smooth flowing curves to guide crisp quad
+                    loops.</p>
                 </div>
               </div>
               <div class="p-5 rounded-md bg-ground border border-rule flex items-start gap-4">
@@ -286,9 +288,9 @@
               <div class="p-5 rounded-md bg-ground border border-rule flex items-start gap-4">
                 <span class="material-symbols-outlined text-ink text-headline-md shrink-0">healing</span>
                 <div>
-                  <h3 class="font-headline font-semibold text-title-sm text-ink">Mesh Health &amp; Scan Healing</h3>
-                  <p class="text-body-md text-ink-muted mt-1">Inspects open borders, non-manifold edges, and irregular
-                    poles at a glance with automatic watertight repair.</p>
+                  <h3 class="font-headline font-semibold text-title-sm text-ink">Detail Filter &amp; Scan Healing</h3>
+                  <p class="text-body-md text-ink-muted mt-1">Flatten unwanted scan ripples and small cast bumps with
+                    the adjustable Detail Filter while repairing open borders into watertight meshes.</p>
                 </div>
               </div>
             </div>
@@ -307,13 +309,25 @@
 
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             <div class="lg:col-span-5 flex flex-col gap-2" id="solverSelector">
-              <button type="button" data-solver="smart-auto"
+              <button type="button" data-solver="subd-flow"
                 class="solver-btn text-left p-4 rounded-md bg-ink text-on-dark border border-ink transition-colors flex items-center justify-between gap-3">
                 <div>
-                  <div class="font-headline font-semibold text-title-sm">Smart Auto Solver</div>
-                  <div class="font-mono text-mono-sm text-on-dark-muted mt-0.5">DEFAULT • HYBRID ORGANIC &amp; CAD</div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-headline font-semibold text-title-sm">Intrinsic Flow (SubD Solver)</span>
+                    <span class="font-mono text-[10px] uppercase px-1.5 py-0.5 rounded-sm bg-accent text-on-accent">NEW v1.2</span>
+                  </div>
+                  <div class="font-mono text-mono-sm text-on-dark-muted mt-0.5">SUBD FLOW • BARRELS, HOLES &amp; SPOKES</div>
                 </div>
                 <span class="material-symbols-outlined text-accent">arrow_forward</span>
+              </button>
+
+              <button type="button" data-solver="smart-auto"
+                class="solver-btn text-left p-4 rounded-md bg-surface border border-rule text-ink hover:border-ink transition-colors flex items-center justify-between gap-3">
+                <div>
+                  <div class="font-headline font-semibold text-title-sm">Smart Auto Solver</div>
+                  <div class="font-mono text-mono-sm text-ink-muted mt-0.5">DEFAULT • HYBRID ORGANIC &amp; CAD</div>
+                </div>
+                <span class="material-symbols-outlined text-ink-dim">arrow_forward</span>
               </button>
 
               <button type="button" data-solver="ortho"
@@ -348,22 +362,23 @@
               <div id="solverDetail">
                 <span
                   class="font-mono text-label-sm uppercase px-2.5 py-1 rounded-sm bg-surface-alt border border-rule text-accent"
-                  id="solverBadge">DEFAULT SOLVER</span>
-                <h3 class="font-headline text-headline-md text-ink mt-4" id="solverTitle">Smart Auto Solver</h3>
+                  id="solverBadge">NEW IN v1.2 • SUBD READY</span>
+                <h3 class="font-headline text-headline-md text-ink mt-4" id="solverTitle">Intrinsic Flow (SubD Solver)</h3>
                 <p class="text-body-lg text-ink-muted mt-3 text-pretty" id="solverDesc">
-                  Automatically selects fresh orthogonal quad topology for organic sculpts and dense scans while keeping
-                  sharp-edged CAD assemblies crisp and exact.
+                  Builds clean, artist-style subdivision topology that flows naturally along cylindrical barrels,
+                  concentric mounting holes, radial spokes, polygonal cutouts, and organic anatomy — keeping thin hollow
+                  walls crisp and cleanly separated.
                 </p>
                 <div class="mt-6 pt-6 border-t border-rule grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div class="p-4 rounded-sm bg-ground border border-rule">
                     <div class="font-mono text-label-sm uppercase text-ink-dim">Ideal For</div>
-                    <div class="font-body font-medium text-body-md text-ink mt-1" id="solverIdeal">Fast, reliable
-                      one-click results on almost any mesh.</div>
+                    <div class="font-body font-medium text-body-md text-ink mt-1" id="solverIdeal">SubD hard-surface
+                      parts, rims, machined housings, thin shells &amp; organic anatomy.</div>
                   </div>
                   <div class="p-4 rounded-sm bg-ground border border-rule">
-                    <div class="font-mono text-label-sm uppercase text-ink-dim">Included Modes</div>
-                    <div class="font-body font-medium text-body-md text-ink mt-1" id="solverModes">Adaptive 3-to-1,
-                      Minimum Auto, Ribbon-First, Normal Patches</div>
+                    <div class="font-mono text-label-sm uppercase text-ink-dim">Key Capabilities</div>
+                    <div class="font-body font-medium text-body-md text-ink mt-1" id="solverModes">Concentric Hole &amp;
+                      Cutout Loops, Thin-Shell Separation &amp; Detail Filter</div>
                   </div>
                 </div>
               </div>
@@ -371,7 +386,7 @@
               <div class="mt-6 pt-6 border-t border-rule">
                 <div class="font-mono text-label-sm uppercase text-ink-dim mb-3">Artist Controls Included Across All
                   Solvers</div>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div class="p-3 rounded-sm bg-surface-alt border border-rule">
                     <div class="font-headline font-semibold text-body-md text-ink">X-Axis Symmetry</div>
                     <div class="text-mono-sm text-ink-muted mt-0.5">Mirrored centerline loops</div>
@@ -379,6 +394,10 @@
                   <div class="p-3 rounded-sm bg-surface-alt border border-rule">
                     <div class="font-headline font-semibold text-body-md text-ink">3D Loop Painting</div>
                     <div class="text-mono-sm text-ink-muted mt-0.5">Draw guides directly on mesh</div>
+                  </div>
+                  <div class="p-3 rounded-sm bg-surface-alt border border-rule">
+                    <div class="font-headline font-semibold text-body-md text-ink">Detail Filter</div>
+                    <div class="text-mono-sm text-ink-muted mt-0.5">Ignore &amp; flatten small bumps</div>
                   </div>
                   <div class="p-3 rounded-sm bg-surface-alt border border-rule">
                     <div class="font-headline font-semibold text-body-md text-ink">Live Polish &amp; Snap</div>
@@ -903,7 +922,7 @@
         <div class="max-w-7xl mx-auto px-6">
           <div class="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
             <div>
-              <span class="font-mono text-label-sm uppercase text-accent-bright">Native Desktop Release v1.1</span>
+              <span class="font-mono text-label-sm uppercase text-accent-bright">Native Desktop Release v1.2 • Open Source (AGPLv3)</span>
               <h2 class="font-headline text-display-lg text-on-dark mt-2">Zero Subscriptions. 100% Local.</h2>
             </div>
             <p class="text-body-md text-on-dark-muted max-w-md">
@@ -995,7 +1014,12 @@
               class="text-on-dark underline decoration-rule-dark underline-offset-4 hover:text-accent-bright hover:decoration-accent-bright transition-colors">Artec 3D (artec3d.com)</a>.
           </span>
         </div>
-        <span class="font-mono text-mono-sm shrink-0">Windows • macOS • Linux</span>
+        <div class="flex items-center gap-4 font-mono text-mono-sm shrink-0">
+          <a href="https://github.com/kaicent/smartquad-studio" target="_blank" rel="noopener noreferrer"
+            class="text-on-dark underline decoration-rule-dark underline-offset-4 hover:text-accent-bright hover:decoration-accent-bright transition-colors">GitHub (AGPLv3)</a>
+          <span>•</span>
+          <span>Windows • macOS • Linux</span>
+        </div>
       </div>
     </footer>
   </div>
@@ -1025,12 +1049,19 @@
     });
 
     const solversData = {
+      'subd-flow': {
+        badge: 'NEW IN v1.2 • SUBD READY',
+        title: 'Intrinsic Flow (SubD Solver)',
+        desc: 'Builds clean, artist-style subdivision topology that flows naturally along cylindrical barrels, concentric mounting holes, radial spokes, polygonal cutouts, and organic anatomy — keeping thin hollow walls crisp and cleanly separated.',
+        ideal: 'SubD hard-surface parts, rims, machined housings, thin shells & organic anatomy.',
+        modes: 'Concentric Hole & Cutout Loops, Thin-Shell Separation & Detail Filter'
+      },
       'smart-auto': {
         badge: 'DEFAULT SOLVER',
         title: 'Smart Auto Solver',
         desc: 'Automatically selects fresh orthogonal quad topology for organic sculpts and dense scans while keeping sharp-edged CAD assemblies crisp and exact.',
         ideal: 'Fast, reliable one-click results on almost any mesh.',
-        modes: 'Adaptive 3-to-1, Minimum Auto, Ribbon-First, Normal Patches'
+        modes: 'Intrinsic Flow (SubD), Adaptive 3-to-1, Minimum Auto, Ribbon-First, Normal Patches'
       },
       ortho: {
         badge: 'CLEAN FLOW',
@@ -1070,12 +1101,22 @@
           const icon = b.querySelector('.material-symbols-outlined');
           icon.classList.remove('text-accent');
           icon.classList.add('text-ink-dim');
+          const sub = b.querySelector('.font-mono.text-mono-sm');
+          if (sub) {
+            sub.classList.remove('text-on-dark-muted');
+            sub.classList.add('text-ink-muted');
+          }
         });
         btn.classList.remove('bg-surface', 'text-ink', 'border-rule');
         btn.classList.add('bg-ink', 'text-on-dark', 'border-ink');
         const activeIcon = btn.querySelector('.material-symbols-outlined');
         activeIcon.classList.remove('text-ink-dim');
         activeIcon.classList.add('text-accent');
+        const activeSub = btn.querySelector('.font-mono.text-mono-sm');
+        if (activeSub) {
+          activeSub.classList.remove('text-ink-muted');
+          activeSub.classList.add('text-on-dark-muted');
+        }
 
         const data = solversData[btn.dataset.solver];
         sBadge.textContent = data.badge;
