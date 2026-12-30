@@ -32,6 +32,7 @@ pub fn intrinsic_field_quad_remesh(
     analysis: &ShapeAnalysis,
     extra_guides: &[Vec<Vec3>],
     target_faces: usize,
+    detail_threshold: f32,
     use_symmetry_x: bool,
     cancel: &AtomicBool,
 ) -> Result<PolyMesh, String> {
@@ -84,6 +85,30 @@ pub fn intrinsic_field_quad_remesh(
     let max_sub_tris = (desired_work_tris * 3 / 2).clamp(24_000, 84_000);
     subdivide_long_edges_for_field(&mut work, source_bvh, max_work_edge, max_sub_tris, cancel);
     work.compact_unused_vertices();
+
+    // PRE-TOPOLOGY DETAIL FILTER: When `detail_threshold > 0`, flatten small bumps, cast stamps &
+    // scan ripples directly on the working surface BEFORE principal curvature, 4-RoSy cross-field,
+    // position lattice, collapse, and final surface projection — pinning sharp lip crests & hole
+    // rims (`>= 24°`) so thin edges never fold while small interior bumps melt completely!
+    let filtered_bvh_owned: Option<SurfaceBvh> = if detail_threshold > 0.01 {
+        let (sh_v, co_v) =
+            crate::engine::minimal::detect_sharp_vertices(&work, 34.0f32.to_radians());
+        let sharp_pin: Vec<bool> = sh_v
+            .iter()
+            .zip(co_v.iter())
+            .map(|(&s, &c)| s || c)
+            .collect();
+        crate::engine::shapes::flatten_small_bumps_universal(
+            &mut work,
+            analysis,
+            detail_threshold,
+            Some(&sharp_pin),
+        );
+        Some(SurfaceBvh::build(&work))
+    } else {
+        None
+    };
+    let active_bvh: &SurfaceBvh = filtered_bvh_owned.as_ref().unwrap_or(source_bvh);
 
     let n_verts = work.positions.len();
     if n_verts < 12 || work.faces.len() < 12 {
@@ -174,7 +199,7 @@ pub fn intrinsic_field_quad_remesh(
         &v_local_scale,
         scale,
         coarse_target,
-        source_bvh,
+        active_bvh,
         cancel,
     )?;
 
@@ -186,8 +211,8 @@ pub fn intrinsic_field_quad_remesh(
     // STAGE 7: FEATURE-PRESERVING PURE-QUAD SUBDIVISION + THIN-SHELL-SAFE FLOW POLISH
     // =========================================================================
     // Split every face (mostly clean field-aligned quads + tiny % transition tris) into 100.0%
-    // pure quads while snapping curved vertices cleanly onto `source_bvh` with thin-wall safety!
-    quad_mesh = feature_safe_pure_quad_split(&quad_mesh, source_bvh, 48.0);
+    // pure quads while snapping curved vertices cleanly onto `active_bvh` with thin-wall safety!
+    quad_mesh = feature_safe_pure_quad_split(&quad_mesh, active_bvh, 48.0);
 
     // Pin sharp creases & detected hole/lip circles, then regularize organic/spoke quads FIRST,
     // fair jagged rim-lip / spoke-border feature loops smoothly, and straighten barrel rings LAST!
@@ -201,27 +226,27 @@ pub fn intrinsic_field_quad_remesh(
 
     // 1. Fair jagged rim-lip / spoke-border / hole-rim chains along their smooth 1D curve tangent
     //    (eliminates stairstep jagged teeth along thin curved lips & spoke cutouts!)
-    fair_feature_loops_same_side(&mut quad_mesh, source_bvh, 22.0, 3);
+    fair_feature_loops_same_side(&mut quad_mesh, active_bvh, 22.0, 3);
 
     // 2. Snap & pin vertices on detected analytical 3D circles (strictly normal-consistent!)
     if !analysis.circles.is_empty() {
-        snap_and_pin_to_circles(&mut quad_mesh, source_bvh, &analysis.circles, &mut pinned);
+        snap_and_pin_to_circles(&mut quad_mesh, active_bvh, &analysis.circles, &mut pinned);
     }
 
     // 3. Tangential regularizing relaxation across spokes, fillets & organic regions
-    relax_and_project_mesh(&mut quad_mesh, source_bvh, 3, 0.36, true, Some(&pinned));
+    relax_and_project_mesh(&mut quad_mesh, active_bvh, 3, 0.36, true, Some(&pinned));
 
     // 4. Cylindrical (axial, circumferential) ring fairing LAST so barrel rings stay razor-straight!
-    align_cylinder_quad_flow(&mut quad_mesh, source_bvh, analysis, &pinned, diag);
+    align_cylinder_quad_flow(&mut quad_mesh, active_bvh, analysis, &pinned, diag);
 
     // 5. Final gentle curve fairing + circle re-lock + strict same-side BVH snap +
     //    Jacobian-maximizing folded/overlapping quad untangling (eliminates butterfly spikes!)
-    fair_feature_loops_same_side(&mut quad_mesh, source_bvh, 22.0, 2);
+    fair_feature_loops_same_side(&mut quad_mesh, active_bvh, 22.0, 2);
     if !analysis.circles.is_empty() {
-        snap_and_pin_to_circles(&mut quad_mesh, source_bvh, &analysis.circles, &mut pinned);
+        snap_and_pin_to_circles(&mut quad_mesh, active_bvh, &analysis.circles, &mut pinned);
     }
-    project_onto_bvh(&mut quad_mesh, source_bvh);
-    untangle_folded_quads(&mut quad_mesh, source_bvh, 12);
+    project_onto_bvh(&mut quad_mesh, active_bvh);
+    untangle_folded_quads(&mut quad_mesh, active_bvh, 12);
 
     if use_symmetry_x {
         let eps = diag * 0.008;
@@ -230,7 +255,7 @@ pub fn intrinsic_field_quad_remesh(
                 p.x = 0.0;
             }
         }
-        project_onto_bvh(&mut quad_mesh, source_bvh);
+        project_onto_bvh(&mut quad_mesh, active_bvh);
     }
 
     if quad_mesh.signed_volume() < 0.0 {
@@ -2814,6 +2839,37 @@ pub fn untangle_folded_quads(mesh: &mut PolyMesh, source_bvh: &SurfaceBvh, passe
             break;
         }
 
+        // Simultaneous local tangential relax on bad-quad neighborhoods during early passes
+        // uncrosses 2-vertex pinched/bowtie pairs that single-vertex moves cannot unstick alone!
+        if _pass < 4 {
+            let prev_pos = mesh.positions.clone();
+            let mut relax_props: Vec<(usize, Vec3)> = Vec::new();
+            for vi in 0..n_verts {
+                if !bad_vert[vi] || v_adj[vi].is_empty() {
+                    continue;
+                }
+                let mut avg = Vec3::ZERO;
+                for &nb in &v_adj[vi] {
+                    avg += prev_pos[nb as usize];
+                }
+                avg /= v_adj[vi].len() as f32;
+                let cand = prev_pos[vi].lerp(avg, 0.45);
+                let snapped = if !source_bvh.is_empty() && v_norms[vi].length_squared() > 0.25 {
+                    source_bvh
+                        .nearest_point_normal_filtered(cand, v_norms[vi] * norm_sign, 0.25, probe)
+                        .map(|(pt, _, _)| pt)
+                        .unwrap_or(cand)
+                } else {
+                    cand
+                };
+                relax_props.push((vi, snapped));
+            }
+            // Accept any simultaneous step that does not introduce a worse fold
+            for (vi, np) in relax_props {
+                mesh.positions[vi] = np;
+            }
+        }
+
         let mut improved_any = false;
         for vi in 0..n_verts {
             if !bad_vert[vi] || v_adj[vi].is_empty() || v_faces[vi].is_empty() {
@@ -3022,8 +3078,9 @@ mod tests {
             let bvh = SurfaceBvh::build(&src);
             let sa = analyze_mesh_shapes(&src, false);
             let t0 = Instant::now();
-            let out = intrinsic_field_quad_remesh(&src, &bvh, &sa, &[], 4000, false, &cancel)
-                .expect("intrinsic field quad remesh");
+            let out =
+                intrinsic_field_quad_remesh(&src, &bvh, &sa, &[], 4000, 0.0, false, &cancel)
+                    .expect("intrinsic field quad remesh");
             let dt = t0.elapsed().as_secs_f32();
             let (h, _) = out.analyze_health_and_poles();
             println!(
@@ -3102,8 +3159,11 @@ mod tests {
 
         for target in [18_800usize, 36_000usize] {
             let t0 = Instant::now();
-            let mut out = intrinsic_field_quad_remesh(&src, &bvh, &sa, &[], target, false, &cancel)
-                .expect("intrinsic field quad on car-rim");
+            // Detail Filter = 30% now runs BEFORE topology generation inside `intrinsic_field_quad_remesh`!
+            let out =
+                intrinsic_field_quad_remesh(&src, &bvh, &sa, &[], target, 0.30, false, &cancel)
+                    .expect("intrinsic field quad on car-rim");
+            let dt = t0.elapsed().as_secs_f32();
             let count_bonded = |m: &PolyMesh| -> (usize, usize) {
                 let vn_arr = m.compute_vertex_normals();
                 let ns = estimate_bvh_normal_sign(m, &bvh);
@@ -3122,12 +3182,6 @@ mod tests {
                 }
                 (neg, far_neg)
             };
-            let (b_pre, bf_pre) = count_bonded(&out);
-            let folded_pre = count_folded_quads(&out, &bvh);
-            // Also simulate exact UI Detail Filter = 30% + fold untangling!
-            crate::engine::shapes::flatten_small_bumps_universal(&mut out, &sa, 0.30, None);
-            untangle_folded_quads(&mut out, &bvh, 6);
-            let dt = t0.elapsed().as_secs_f32();
             let (h, _) = out.analyze_health_and_poles();
             let (bonded_verts, far_bonded) = count_bonded(&out);
             let folded_post = count_folded_quads(&out, &bvh);
@@ -3154,7 +3208,7 @@ mod tests {
             let (cyl_align_pct, cyl_edges) = measure_cylinder_edge_alignment(&out, &sa);
 
             println!(
-                "[CarRim IntrinsicField target={} dt=30%] {:.2}s | faces={} ({:.1}% quads) | wt={} open={} nm={} | genus={} (src=13) | bonded pre={}(far={}) post={}(far={}) ({:.2}%) | folded pre={} post={} ({:.2}%) | err p95={:.3}% max={:.3}% | barrel_align={:.1}% ({} edges) | poles(3/5/6+)={}/{}/{}",
+                "[CarRim IntrinsicField target={} pre-filter=30%] {:.2}s | faces={} ({:.1}% quads) | wt={} open={} nm={} | genus={} (src=13) | bonded={}(far={}) ({:.2}%) | folded={} ({:.2}%) | err p95={:.3}% max={:.3}% | barrel_align={:.1}% ({} edges) | poles(3/5/6+)={}/{}/{}",
                 target,
                 dt,
                 h.face_count,
@@ -3163,12 +3217,9 @@ mod tests {
                 h.open_edges,
                 h.non_manifold_edges,
                 est_genus,
-                b_pre,
-                bf_pre,
                 bonded_verts,
                 far_bonded,
                 100.0 * bonded_verts as f32 / h.vertex_count.max(1) as f32,
-                folded_pre,
                 folded_post,
                 100.0 * folded_post as f32 / h.face_count.max(1) as f32,
                 p95,

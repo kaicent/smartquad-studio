@@ -777,35 +777,50 @@ async fn run_remesh(
         let mut patch_count = analysis.primitives.len();
         let _ = app_handle.emit("shape-analysis-ready", &analysis.summary);
 
+        // When Detail Filter > 0%, also pre-flatten `feat_src` BEFORE normal-patch / ribbon / pinch
+        // extraction so feature curves completely ignore small scan ripples & cast stamps!
+        let filtered_feat_owned: Option<PolyMesh> = if params.detail_threshold > 0.01
+            && matches!(
+                params.method.as_str(),
+                "normal_patch" | "ribbon_first" | "adaptive_3to1"
+            ) {
+            let mut f_clean = feat_src.clone();
+            flatten_small_bumps_universal(&mut f_clean, &analysis, params.detail_threshold, None);
+            Some(f_clean)
+        } else {
+            None
+        };
+        let feat_ref: &PolyMesh = filtered_feat_owned.as_ref().unwrap_or(feat_src);
+
         if params.lock_sharp_loops {
             feature_polylines.extend(analysis.auto_guides.iter().cloned());
         }
 
         if params.method == "normal_patch" {
-            let (borders, _, p_cnt) = compute_normal_cluster_patches(feat_src, params.patch_angle);
+            let (borders, _, p_cnt) = compute_normal_cluster_patches(feat_ref, params.patch_angle);
             patch_count = p_cnt.max(patch_count);
             if params.lock_sharp_loops {
-                feature_polylines.extend(extract_edge_chains(feat_src, &borders));
+                feature_polylines.extend(extract_edge_chains(feat_ref, &borders));
             }
         } else if params.method == "ribbon_first" {
             let (pinch, _) = compute_curvature_and_pinch_skeleton(
-                feat_src,
+                feat_ref,
                 params.pinch_angle,
                 params.steep_angle,
                 params.organic_sensitivity,
             );
-            pinch_polylines = extract_edge_chains(feat_src, &pinch);
+            pinch_polylines = extract_edge_chains(feat_ref, &pinch);
             if params.lock_sharp_loops {
                 feature_polylines.extend(pinch_polylines.clone());
             }
         } else if params.method == "adaptive_3to1" && params.lock_sharp_loops {
             let (pinch, _) = compute_curvature_and_pinch_skeleton(
-                feat_src,
+                feat_ref,
                 params.pinch_angle,
                 params.steep_angle,
                 params.organic_sensitivity,
             );
-            feature_polylines.extend(extract_edge_chains(feat_src, &pinch));
+            feature_polylines.extend(extract_edge_chains(feat_ref, &pinch));
         }
 
         let smart_analysis: Option<ShapeAnalysis> = Some(analysis);
@@ -909,6 +924,61 @@ async fn run_remesh(
             params.method == "intrinsic_flow" || params.solver == "intrinsic_field";
         let mut used_intrinsic_field = false;
 
+        // PRE-TOPOLOGY DETAIL FILTER FOR ALL NON-INTRINSIC SOLVERS:
+        // Flatten small bumps BEFORE generating topology (Minimum Auto, Smart Auto, Adaptive 3-to-1,
+        // Ribbon-First, Normal Patches, Solid-Wrap) so quad density, poles & loops ignore small bumps
+        // from the start — while `bake_bvh` stays permanently locked to the original untouched high-res
+        // scan for 4K Normal/Albedo/AO baking!
+        // (Intrinsic Flow performs this directly after Stage 1 QEM in ~60ms for maximum speed.)
+        let (filtered_work_owned, filtered_bvh_owned): (Option<PolyMesh>, Option<Arc<SurfaceBvh>>) =
+            if params.detail_threshold > 0.01 && !want_intrinsic_field {
+                let sa = smart_analysis.as_ref().unwrap();
+                emit_progress(
+                    &app_handle,
+                    t0,
+                    0.42,
+                    2,
+                    total_steps,
+                    format!(
+                        "Pre-filtering small bumps (< {}%) before building topology...",
+                        (params.detail_threshold * 100.0).round() as u32
+                    ),
+                );
+                let mut clean_base = if work_ref.faces.len() > 260_000 && work_nm_e == 0 {
+                    // Simplify huge manifold scans to ~220k tris first so bilateral smoothing operates
+                    // at true macro bump scale and BVH rebuild stays instant (< 0.2s)!
+                    crate::engine::direct_quad::fast_parallel_qem_simplify(
+                        work_ref,
+                        Some(220_000),
+                        0.0025,
+                        24.0f32.to_radians(),
+                        44.0,
+                        &cancel,
+                    )
+                } else {
+                    work_ref.clone()
+                };
+                let (sh_v, co_v) = detect_sharp_vertices(&clean_base, 34.0f32.to_radians());
+                let sharp_pin: Vec<bool> = sh_v
+                    .iter()
+                    .zip(co_v.iter())
+                    .map(|(&s, &c)| s || c)
+                    .collect();
+                flatten_small_bumps_universal(
+                    &mut clean_base,
+                    sa,
+                    params.detail_threshold,
+                    Some(&sharp_pin),
+                );
+                let fbvh = Arc::new(SurfaceBvh::build(&clean_base));
+                (Some(clean_base), Some(fbvh))
+            } else {
+                (None, None)
+            };
+
+        let topo_work_ref: &PolyMesh = filtered_work_owned.as_ref().unwrap_or(work_ref);
+        let topo_bvh: &Arc<SurfaceBvh> = filtered_bvh_owned.as_ref().unwrap_or(&src_bvh);
+
         let (mut quad_mesh, solver_used, mut refined_count) = if params.method == "minimum_auto" {
             let sa = smart_analysis.as_ref().unwrap();
             let eff_detail = if params.draft_mode {
@@ -925,8 +995,8 @@ async fn run_remesh(
                 "Minimum Auto: topology-exact simplification & flat-region collapse...",
             );
             let rep = minimum_auto_remesh(
-                work_ref,
-                &src_bvh,
+                topo_work_ref,
+                topo_bvh,
                 sa,
                 &guides,
                 eff_detail,
@@ -955,7 +1025,7 @@ async fn run_remesh(
                 0.50,
                 3,
                 total_steps,
-                "Intrinsic Flow: solving shape/circle/curve 4-RoSy cross-field & quad lattice...",
+                "Intrinsic Flow: filtering small bumps & solving shape/hole/curve quad lattice...",
             );
             match intrinsic_field_quad_remesh(
                 work_ref,
@@ -963,6 +1033,7 @@ async fn run_remesh(
                 sa,
                 &feature_polylines,
                 target_faces,
+                params.detail_threshold,
                 params.use_symmetry,
                 &cancel,
             ) {
@@ -984,8 +1055,8 @@ async fn run_remesh(
                         "Non-manifold scan detected: engaging Parallel Surface Nets fallback...",
                     );
                     let m = field_aligned_quad_remesh(
-                        work_ref,
-                        &src_bvh,
+                        topo_work_ref,
+                        topo_bvh,
                         base_faces,
                         &empty_edges,
                         &feature_polylines,
@@ -1008,12 +1079,18 @@ async fn run_remesh(
                 Ok(m) => (m, format!("Intrinsic Flow · {}", sa.summary.style_label), 0),
             }
         } else if params.solver == "solid_wrap" {
-            let m = solid_wrap_remesh(&src_mesh, &src_bvh, base_faces, params.use_symmetry, &cancel)?;
+            let m = solid_wrap_remesh(
+                topo_work_ref,
+                topo_bvh,
+                base_faces,
+                params.use_symmetry,
+                &cancel,
+            )?;
             (m, format!("{} (Solid-Wrap)", style_tag), 0)
         } else {
             match field_aligned_quad_remesh(
-                work_ref,
-                &src_bvh,
+                topo_work_ref,
+                topo_bvh,
                 base_faces,
                 &empty_edges,
                 &feature_polylines,
@@ -1037,8 +1114,8 @@ async fn run_remesh(
                         "Anti-Blob Guardrail: engaging Solid-Wrap rescue...",
                     );
                     let m = solid_wrap_remesh(
-                        &src_mesh,
-                        &src_bvh,
+                        topo_work_ref,
+                        topo_bvh,
                         base_faces,
                         params.use_symmetry,
                         &cancel,
@@ -1082,8 +1159,8 @@ async fn run_remesh(
                     );
                     let prep = pillow_unified_feature_loops(
                         &mut quad_mesh,
-                        &src_bvh,
-                        feat_src,
+                        topo_bvh,
+                        feat_ref,
                         sa,
                         &feature_polylines,
                         true,
@@ -1092,7 +1169,7 @@ async fn run_remesh(
                     if prep.seam_verts > 0 {
                         pillow_seam_mask = Some(prep.seam_mask);
                     } else if sa.summary.plane_count > 0 {
-                        snap_cage_to_fitted_planes(&mut quad_mesh, &src_bvh, sa, src_mesh.bbox_diag());
+                        snap_cage_to_fitted_planes(&mut quad_mesh, topo_bvh, sa, src_mesh.bbox_diag());
                     }
                 }
             } else {
@@ -1113,7 +1190,7 @@ async fn run_remesh(
                 );
                 let (next_m, r_cnt) = adaptive_quad_3to1_refine(
                     &quad_mesh,
-                    &src_bvh,
+                    topo_bvh,
                     auto_steep,
                     auto_cap,
                     Some(target_faces),
@@ -1131,8 +1208,8 @@ async fn run_remesh(
                     {
                         let prep = pillow_unified_feature_loops(
                             &mut quad_mesh,
-                            &src_bvh,
-                            feat_src,
+                            topo_bvh,
+                            feat_ref,
                             sa,
                             &feature_polylines,
                             false,
@@ -1147,7 +1224,7 @@ async fn run_remesh(
                         } else {
                             0.45
                         };
-                        snap_mesh_to_guides(&mut quad_mesh, &src_bvh, &sa.auto_guides, s_str);
+                        snap_mesh_to_guides(&mut quad_mesh, topo_bvh, &sa.auto_guides, s_str);
                     }
                 }
             }
@@ -1187,7 +1264,7 @@ async fn run_remesh(
                 };
                 let (next_m, r_cnt) = adaptive_quad_3to1_refine(
                     &quad_mesh,
-                    &src_bvh,
+                    topo_bvh,
                     ang,
                     frac,
                     pass_budget,
@@ -1213,8 +1290,8 @@ async fn run_remesh(
                     );
                     let prep = pillow_unified_feature_loops(
                         &mut quad_mesh,
-                        &src_bvh,
-                        feat_src,
+                        topo_bvh,
+                        feat_ref,
                         sa,
                         &feature_polylines,
                         hard_surface_mode,
@@ -1242,8 +1319,8 @@ async fn run_remesh(
                     );
                     let prep = pillow_unified_feature_loops(
                         &mut quad_mesh,
-                        &src_bvh,
-                        feat_src,
+                        topo_bvh,
+                        feat_ref,
                         sa,
                         &feature_polylines,
                         hard_surface_mode,
@@ -1264,7 +1341,7 @@ async fn run_remesh(
             );
             pole_drift_ribbon_polish(
                 &mut quad_mesh,
-                &src_bvh,
+                topo_bvh,
                 &pinch_polylines,
                 &guides,
                 params.guide_snap_strength,
@@ -1282,7 +1359,7 @@ async fn run_remesh(
                 );
                 let (next_m, r_cnt) = adaptive_quad_3to1_refine(
                     &quad_mesh,
-                    &src_bvh,
+                    topo_bvh,
                     params.steep_angle * 1.15,
                     0.45,
                     Some((target_faces as f32 * 0.90) as usize),
@@ -1307,8 +1384,8 @@ async fn run_remesh(
                     );
                     let prep = pillow_unified_feature_loops(
                         &mut quad_mesh,
-                        &src_bvh,
-                        feat_src,
+                        topo_bvh,
+                        feat_ref,
                         sa,
                         &feature_polylines,
                         hard_surface_mode,
@@ -1328,7 +1405,7 @@ async fn run_remesh(
         if !guides.is_empty() && params.guide_snap_strength > 0.0 {
             let gp = snap_and_pin_mesh_to_guides(
                 &mut quad_mesh,
-                &src_bvh,
+                topo_bvh,
                 &guides,
                 params.guide_snap_strength,
             );
@@ -1370,56 +1447,43 @@ async fn run_remesh(
         {
             relax_and_project_mesh(
                 &mut quad_mesh,
-                &src_bvh,
+                topo_bvh,
                 params.relax_iterations,
                 params.relax_factor,
                 params.pin_relax_boundaries,
                 guide_pinned.as_deref(),
             );
         }
-        // Detail projection snaps final vertices cleanly onto the highest-res reference surface.
-        // When `detail_threshold > 0`, flatten small bumps/stamps/speckles universally onto
-        // analytical macro shapes & smooth bilateral surfaces instead of re-snapping onto bumps
-        // (while Step 6 PBR Baking STILL bakes full micro-detail from `bake_bvh` into the Normal map!).
-        let detail_bvh = if params.method == "minimum_auto" {
+        // Detail projection snaps final vertices cleanly onto the reference surface.
+        // When `detail_threshold > 0`, small bumps were ALREADY ignored & flattened BEFORE
+        // topology generation (so we project strictly onto the bump-filtered `topo_bvh` — never
+        // re-snapping onto ignored bumps — while Step 6 PBR Baking STILL bakes full micro-detail
+        // from the untouched original `bake_bvh` into the 4K Normal map!).
+        let detail_bvh = if params.detail_threshold > 0.01 {
+            topo_bvh
+        } else if params.method == "minimum_auto" {
             &src_bvh
         } else {
             &bake_bvh
         };
         if params.detail_threshold > 0.01 {
-            if let Some(sa) = &smart_analysis {
-                emit_progress(
-                    &app_handle,
-                    t0,
-                    0.93,
-                    5,
-                    total_steps,
-                    format!(
-                        "Flattening small bumps below {}% detail threshold...",
-                        (params.detail_threshold * 100.0).round() as u32
-                    ),
-                );
-                flatten_small_bumps_universal(
-                    &mut quad_mesh,
-                    sa,
-                    params.detail_threshold,
-                    guide_pinned.as_deref(),
-                );
-                untangle_folded_quads(&mut quad_mesh, detail_bvh, 12);
+            if !used_intrinsic_field {
+                project_onto_bvh(&mut quad_mesh, topo_bvh);
+                untangle_folded_quads(&mut quad_mesh, topo_bvh, 8);
             }
-        } else if params.detail_projection {
+        } else if params.detail_projection && !used_intrinsic_field {
             project_onto_bvh(&mut quad_mesh, detail_bvh);
         }
         let micro_lvls = params.micro_detail_levels.min(2);
         for _ in 0..micro_lvls {
             quad_mesh = midpoint_pure_quad_subdivide(&quad_mesh);
             if params.detail_projection {
-                project_onto_bvh(&mut quad_mesh, &bake_bvh);
+                project_onto_bvh(&mut quad_mesh, detail_bvh);
             }
             if !guides.is_empty() && params.guide_snap_strength > 0.0 {
                 let _ = snap_and_pin_mesh_to_guides(
                     &mut quad_mesh,
-                    &bake_bvh,
+                    detail_bvh,
                     &guides,
                     params.guide_snap_strength,
                 );
