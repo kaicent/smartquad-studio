@@ -391,6 +391,42 @@ pub fn pillow_unified_feature_loops(
     let mut quad_region: Vec<u32> = classified.iter().map(|&(r, _)| r).collect();
     let mut quad_prim: Vec<Option<usize>> = classified.iter().map(|&(_, p)| p).collect();
 
+    // 2b. Split quad regions cleanly across detected Coaxial Profile Circles (rolled rim lips,
+    //     bead seats, barrel grooves & flange steps!) so pillowing wraps continuous 360° quad loops
+    //     around every circular profile contour!
+    let coaxial_circles: Vec<_> = analysis
+        .circles
+        .iter()
+        .filter(|c| c.is_coaxial_profile)
+        .take(5)
+        .collect();
+    if !coaxial_circles.is_empty() {
+        let diag = quad_mesh.bbox_diag().max(1e-4);
+        let mut reg_map: FxHashMap<(u32, u8), u32> = FxHashMap::default();
+        let mut next_rid = 0u32;
+        for fi in 0..n_faces {
+            let c = quad_mesh.face_center(fi);
+            let mut side_bits = 0u8;
+            for (ci, circ) in coaxial_circles.iter().enumerate() {
+                let rel = c - circ.center;
+                let ax = rel.dot(circ.normal);
+                let rad_v = rel - circ.normal * ax;
+                let r = rad_v.length();
+                // Only cut faces near the circle's radial shell so inner spokes aren't falsely split
+                if (r - circ.radius).abs() <= (circ.radius * 0.20).max(diag * 0.035) && ax >= 0.0 {
+                    side_bits |= 1u8 << ci;
+                }
+            }
+            let key = (quad_region[fi], side_bits);
+            let mapped = *reg_map.entry(key).or_insert_with(|| {
+                let id = next_rid;
+                next_rid += 1;
+                id
+            });
+            quad_region[fi] = mapped;
+        }
+    }
+
     // Build 4-neighbor face adjacency for fast region smoothing
     let mut q_nbrs: Vec<[usize; 4]> = vec![[usize::MAX; 4]; n_faces];
     for (fi, f) in quad_mesh.faces.iter().enumerate() {
@@ -683,6 +719,25 @@ pub fn pillow_unified_feature_loops(
             }
         }
     }
+    // Also seed exact points from detected analytical 3D circles & smooth flowing curves!
+    for circ in &analysis.circles {
+        for w in circ.points.windows(2) {
+            let len = w[0].distance(w[1]);
+            let steps = ((len / sample_step).ceil() as usize).clamp(1, 32);
+            for k in 0..=steps {
+                src_curve_pts.push(w[0].lerp(w[1], k as f32 / steps as f32));
+            }
+        }
+    }
+    for curve in &analysis.smooth_curves {
+        for w in curve.windows(2) {
+            let len = w[0].distance(w[1]);
+            let steps = ((len / sample_step).ceil() as usize).clamp(1, 32);
+            for k in 0..=steps {
+                src_curve_pts.push(w[0].lerp(w[1], k as f32 / steps as f32));
+            }
+        }
+    }
     for g in extra_guides {
         for w in g.windows(2) {
             let len = w[0].distance(w[1]);
@@ -748,19 +803,49 @@ pub fn pillow_unified_feature_loops(
         }
     }
 
-    // 6 iterations of 1D tangential curve smoothing + exact contour snap on regular seam loops!
-    // Melts voxel staircases into razor-smooth circles & straight crisp bevel/corner loops!
+    // 6 iterations of 1D tangential curve smoothing + exact analytical circle / contour snap!
+    // Melts voxel staircases into mathematically round circles & smooth flowing bevel/spoke loops!
     if !regular_seam_verts.is_empty() {
+        let circ_snap_tol = avg_len * 1.15;
+        let circ_snap_tol2 = circ_snap_tol * circ_snap_tol;
         for iter in 0..6 {
             let prev = quad_mesh.positions.clone();
             let smooth_w = if iter < 4 { 0.56 } else { 0.35 };
-            let pull_w = if hard_surface_mode { 0.78 } else { 0.62 };
+            let pull_w: f32 = if hard_surface_mode { 0.78 } else { 0.62 };
             let queries: Vec<Vec3> = regular_seam_verts
                 .par_iter()
                 .map(|&(vi, a, b)| {
                     let p = prev[vi];
                     let mid = (prev[a] + prev[b]) * 0.5;
                     let smoothed = p.lerp(mid, smooth_w);
+
+                    // Priority 1: If this seam vertex sits on a detected Analytical 3D Circle,
+                    // snap directly onto the exact mathematical circle (mathematically round loops!)
+                    let mut best_circ_pt: Option<Vec3> = None;
+                    let mut best_circ_d2 = circ_snap_tol2;
+                    for circ in &analysis.circles {
+                        let rel = smoothed - circ.center;
+                        let ax = rel.dot(circ.normal);
+                        if ax.abs() > circ_snap_tol {
+                            continue;
+                        }
+                        let rad_v = rel - circ.normal * ax;
+                        let r_len = rad_v.length();
+                        if r_len < 1e-5 {
+                            continue;
+                        }
+                        let on_circ = circ.center + (rad_v / r_len) * circ.radius;
+                        let d2 = smoothed.distance_squared(on_circ);
+                        if d2 < best_circ_d2 {
+                            best_circ_d2 = d2;
+                            best_circ_pt = Some(on_circ);
+                        }
+                    }
+                    if let Some(cp) = best_circ_pt {
+                        return smoothed.lerp(cp, (pull_w + 0.12).min(0.92));
+                    }
+
+                    // Priority 2: Smooth flowing feature curve / shape seam contour
                     if let Some(ref sg) = seam_grid {
                         if let Some((cp, _)) = sg.nearest_within(smoothed, snap_r2) {
                             return smoothed.lerp(cp, pull_w);
@@ -780,18 +865,18 @@ pub fn pillow_unified_feature_loops(
         }
     }
 
-    // 7. Loop-Locked Region-Aware Quad-Angle Relaxation (Between the Locked Seam Loops!)
-    // Build per-vertex incident quad corners `[prev_edge_v, diag_v, next_edge_v]` and exact plane locks
+    // 7. Loop-Locked Region-Aware Quad-Angle + Cylindrical Orthogonal Flow Relaxation!
+    // Build per-vertex incident quad corners `[prev_edge_v, diag_v, next_edge_v]`, exact plane locks,
+    // AND exact cylinder axis locks so quads inside cylinders align cleanly to (axial, circumferential)!
     let mut v_quads: Vec<Vec<(u32, u32, u32)>> = vec![Vec::new(); total_verts];
-    let mut v_plane_id: Vec<Option<Option<usize>>> = vec![None; total_verts]; // None=unseen, Some(pid)=uniform, Some(None)=mixed/non-planar
+    let mut v_plane_id: Vec<Option<Option<usize>>> = vec![None; total_verts];
+    let mut v_cyl_id: Vec<Option<Option<usize>>> = vec![None; total_verts];
 
     for (fi, f) in quad_mesh.faces.iter().enumerate() {
         let pid = new_quad_prim.get(fi).copied().flatten();
-        let is_plane = pid
-            .and_then(|id| analysis.primitives.get(id))
-            .map(|p| p.kind == PrimitiveKind::Plane)
-            .unwrap_or(false);
-        let eff_plane = if is_plane { pid } else { None };
+        let kind = pid.and_then(|id| analysis.primitives.get(id)).map(|p| p.kind);
+        let eff_plane = if kind == Some(PrimitiveKind::Plane) { pid } else { None };
+        let eff_cyl = if kind == Some(PrimitiveKind::Cylinder) { pid } else { None };
 
         for s in 0..4 {
             let vi = f[s] as usize;
@@ -802,6 +887,11 @@ pub fn pillow_unified_feature_loops(
             v_plane_id[vi] = match v_plane_id[vi] {
                 None => Some(eff_plane),
                 Some(prev) if prev == eff_plane => Some(eff_plane),
+                _ => Some(None),
+            };
+            v_cyl_id[vi] = match v_cyl_id[vi] {
+                None => Some(eff_cyl),
+                Some(prev) if prev == eff_cyl => Some(eff_cyl),
                 _ => Some(None),
             };
         }
@@ -822,13 +912,44 @@ pub fn pillow_unified_feature_loops(
         })
         .collect();
 
+    let v_cyl_axis: Vec<Option<(Vec3, Vec3)>> = (0..total_verts)
+        .map(|vi| {
+            if seam_mask[vi] {
+                return None;
+            }
+            if let Some(Some(pid)) = v_cyl_id[vi] {
+                let pr = &analysis.primitives[pid];
+                if pr.kind == PrimitiveKind::Cylinder && pr.axis.length_squared() > 0.5 {
+                    return Some((pr.origin, pr.axis.normalize()));
+                }
+            }
+            None
+        })
+        .collect();
+
     let free_verts: Vec<usize> = (0..total_verts)
         .filter(|&vi| !seam_mask[vi] && !v_quads[vi].is_empty())
         .collect();
 
+    // Detect global normal orientation once for thin-wall-safe BVH projection
+    let norm_sign = if !source_bvh.is_empty() && !quad_mesh.faces.is_empty() {
+        let f_n = quad_mesh.compute_face_normals();
+        let step = (quad_mesh.faces.len() / 64).max(1);
+        let mut ds = 0.0f32;
+        for fi in (0..quad_mesh.faces.len()).step_by(step) {
+            if let Some((_, sn, _)) = source_bvh.nearest_point(quad_mesh.face_center(fi)) {
+                ds += f_n[fi].dot(sn);
+            }
+        }
+        if ds < 0.0 { -1.0f32 } else { 1.0f32 }
+    } else {
+        1.0f32
+    };
+
     let relax_iters = if hard_surface_mode { 8 } else { 6 };
     for iter in 0..relax_iters {
         let prev = quad_mesh.positions.clone();
+        let v_norms = quad_mesh.compute_vertex_normals();
         let step_w = if iter < 4 { 0.55 } else { 0.38 };
 
         let mut curved_indices = Vec::new();
@@ -842,7 +963,49 @@ pub fn pillow_unified_feature_loops(
                 // Unconditionally fold-free quad-regularizing target (84% orthogonal edges, 16% diagonal)
                 sum += prev[a as usize] * 0.42 + prev[b as usize] * 0.42 + prev[diag as usize] * 0.16;
             }
-            let target = sum / (qs.len() as f32);
+            let mut target = sum / (qs.len() as f32);
+
+            // Cylindrical Orthogonal Flow Alignment: straightens diagonal/wavy quad loops inside
+            // barrels, tubes & bosses so rings stay level perpendicular to `axis` and strips run
+            // cleanly parallel to `axis`!
+            if let Some((co, c_axis)) = v_cyl_axis[vi] {
+                let rel = p - co;
+                let ax_p = rel.dot(c_axis);
+                let rad_v = (rel - c_axis * ax_p).normalize_or_zero();
+                let t_circ = c_axis.cross(rad_v).normalize_or_zero();
+                if t_circ.length_squared() > 0.5 {
+                    let mut ax_corr = 0.0f32;
+                    let mut ax_cnt = 0.0f32;
+                    let mut circ_corr = 0.0f32;
+                    let mut circ_cnt = 0.0f32;
+                    for &(a, _, b) in qs {
+                        for ni in [a, b] {
+                            let e = prev[ni as usize] - p;
+                            let ea = e.dot(c_axis);
+                            let ec = e.dot(t_circ);
+                            if ec.abs() > ea.abs() * 1.25 {
+                                // Circumferential ring neighbor -> align axial coordinate!
+                                ax_corr += ea;
+                                ax_cnt += 1.0;
+                            } else if ea.abs() > ec.abs() * 1.25 {
+                                // Axial strip neighbor -> align circumferential angle!
+                                circ_corr += ec;
+                                circ_cnt += 1.0;
+                            }
+                        }
+                    }
+                    let mut ortho_shift = Vec3::ZERO;
+                    if ax_cnt > 0.0 {
+                        ortho_shift += c_axis * (ax_corr / ax_cnt);
+                    }
+                    if circ_cnt > 0.0 {
+                        ortho_shift += t_circ * (circ_corr / circ_cnt);
+                    }
+                    let ortho_target = p + ortho_shift;
+                    target = target.lerp(ortho_target, 0.36);
+                }
+            }
+
             let moved = p.lerp(target, step_w);
 
             if let Some((po, pn)) = v_plane_eq[vi] {
@@ -859,8 +1022,12 @@ pub fn pillow_unified_feature_loops(
         if !curved_queries.is_empty() && !source_bvh.is_empty() {
             let hits = source_bvh.nearest_point_batch(&curved_queries);
             for (vi, hit) in curved_indices.into_iter().zip(hits.into_iter()) {
-                if let Some((proj, _, _)) = hit {
-                    quad_mesh.positions[vi] = proj;
+                if let Some((proj, sn, _)) = hit {
+                    let vn = v_norms[vi];
+                    // Thin-shell safety: never snap across a thin wall onto the opposite face!
+                    if vn.length_squared() <= 0.25 || sn.dot(vn) * norm_sign >= -0.15 {
+                        quad_mesh.positions[vi] = proj;
+                    }
                 }
             }
         }

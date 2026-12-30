@@ -1,4 +1,7 @@
-<!DOCTYPE html><html lang="en"><head>
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SmartQuad Studio — Precision CAD &amp; Quad Remesher</title>
@@ -53,8 +56,12 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap"
+    rel="stylesheet">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block"
+    rel="stylesheet">
   <style>
     .material-symbols-outlined {
       display: inline-block;
@@ -67,27 +74,35 @@
       direction: ltr;
       vertical-align: middle;
     }
-    [hidden] { display: none !important; }
+
+    [hidden] {
+      display: none !important;
+    }
+
     .drafting-grid {
       background-image:
         linear-gradient(to right, rgba(20, 21, 23, 0.045) 1px, transparent 1px),
         linear-gradient(to bottom, rgba(20, 21, 23, 0.045) 1px, transparent 1px);
       background-size: 40px 40px;
     }
+
     .ba-slider {
       --pos: 50%;
       touch-action: none;
       user-select: none;
       -webkit-user-select: none;
     }
+
     .ba-before {
       clip-path: inset(0 calc(100% - var(--pos)) 0 0);
     }
+
     .ba-divider {
       left: var(--pos);
     }
   </style>
 </head>
+
 <body class="bg-ground text-ink font-body antialiased selection:bg-accent selection:text-on-accent">
   <div class="min-h-[1024px] flex flex-col drafting-grid" data-stitch-vh="min-h-[1024px]===min-h-screen">
     <!-- TOP UTILITY & NAVIGATION BAR -->
@@ -98,7 +113,9 @@
             <span class="material-symbols-outlined text-title-sm">grid_4x4</span>
           </span>
           <span class="font-headline font-bold text-title-sm tracking-tight text-ink">SmartQuad Studio</span>
-          <span class="font-mono text-label-sm px-2 py-0.5 rounded-sm bg-surface-alt border border-rule text-ink-muted">v1.1 RUST</span>
+          <span
+            class="font-mono text-label-sm px-2 py-0.5 rounded-sm bg-surface-alt border border-rule text-ink-muted">v1.1
+            RUST</span>
         </a>
 
         <nav class="hidden lg:flex items-center gap-6 text-body-md font-medium text-ink-muted">
@@ -111,11 +128,13 @@
         </nav>
 
         <div class="flex items-center gap-3 shrink-0">
-          <span class="hidden sm:inline-flex items-center gap-1.5 font-mono text-mono-sm text-ink-muted px-2.5 py-1 rounded-sm bg-surface border border-rule">
+          <span
+            class="hidden sm:inline-flex items-center gap-1.5 font-mono text-mono-sm text-ink-muted px-2.5 py-1 rounded-sm bg-surface border border-rule">
             <span class="material-symbols-outlined text-accent text-body-md">memory</span>
             Vulkan / Metal GPU
           </span>
-          <a href="#download" class="inline-flex items-center gap-2 px-4 py-2 rounded-sm bg-accent text-on-accent font-headline text-body-md font-semibold hover:opacity-90 transition-opacity">
+          <a href="#download"
+            class="inline-flex items-center gap-2 px-4 py-2 rounded-sm bg-accent text-on-accent font-headline text-body-md font-semibold hover:opacity-90 transition-opacity">
             Download Desktop
             <span class="material-symbols-outlined text-body-md">arrow_downward</span>
           </a>
@@ -128,7 +147,8 @@
       <section class="border-b border-rule">
         <div class="max-w-7xl mx-auto px-6 py-14 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div class="lg:col-span-5 flex flex-col gap-6">
-            <div class="inline-flex items-center gap-2 self-start px-3 py-1 rounded-sm bg-surface border border-rule font-mono text-label-sm uppercase text-ink-muted">
+            <div
+              class="inline-flex items-center gap-2 self-start px-3 py-1 rounded-sm bg-surface border border-rule font-mono text-label-sm uppercase text-ink-muted">
               <span class="material-symbols-outlined text-accent text-body-md">desktop_windows</span>
               Standalone Offline Remesher
             </div>
@@ -138,15 +158,18 @@
             </h1>
 
             <p class="text-body-lg text-ink-muted text-pretty max-w-prose">
-              Convert multi-million-polygon 3D scans, organic sculpts, and sharp mechanical CAD into 100% pure-quad meshes with automatic shape recognition, 3D loop painting, and built-in 4K PBR baking.
+              Convert multi-million-polygon 3D scans, organic sculpts, and sharp mechanical CAD into 100% pure-quad
+              meshes with automatic shape recognition, 3D loop painting, and built-in 4K PBR baking.
             </p>
 
             <div class="flex flex-wrap items-center gap-3 pt-1">
-              <a href="#download" class="inline-flex items-center gap-2 px-6 py-3 rounded-sm bg-ink text-on-dark font-headline font-semibold text-body-md hover:opacity-90 transition-opacity">
+              <a href="#download"
+                class="inline-flex items-center gap-2 px-6 py-3 rounded-sm bg-ink text-on-dark font-headline font-semibold text-body-md hover:opacity-90 transition-opacity">
                 Get SmartQuad v1.1
                 <span class="material-symbols-outlined text-body-md">download</span>
               </a>
-              <a href="#solvers" class="inline-flex items-center gap-2 px-5 py-3 rounded-sm bg-surface border border-rule text-ink font-headline font-semibold text-body-md hover:border-ink transition-colors">
+              <a href="#solvers"
+                class="inline-flex items-center gap-2 px-5 py-3 rounded-sm bg-surface border border-rule text-ink font-headline font-semibold text-body-md hover:border-ink transition-colors">
                 Inspect Solvers
               </a>
             </div>
@@ -172,19 +195,29 @@
             <div class="bg-surface-dark rounded-md border border-ink p-3 shadow-sm">
               <div class="flex flex-wrap items-center justify-between gap-2 pb-3 px-1 border-b border-rule-dark">
                 <div class="flex flex-wrap items-center gap-1.5" id="cadViewportTabs">
-                  <button type="button" data-img="images/napoleon-wireframe.jpg" data-title="Napoleon 2.24M → 100% Quads" data-meta="Adaptive 3-to-1 • 356,367 Quads" class="cad-tab px-3 py-1.5 rounded-sm font-mono text-mono-sm bg-accent text-on-accent transition-colors">
+                  <button type="button" data-img="images/napoleon-wireframe.jpg"
+                    data-title="Napoleon 2.24M → 100% Quads" data-meta="Adaptive 3-to-1 • 356,367 Quads"
+                    class="cad-tab px-3 py-1.5 rounded-sm font-mono text-mono-sm bg-accent text-on-accent transition-colors">
                     Adaptive Quads
                   </button>
-                  <button type="button" data-img="images/waterpump-wireframe.jpg" data-title="Water Pump CAD • 1.29M Scan" data-meta="Watertight • Crisp Flanges &amp; Bosses" class="cad-tab px-3 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
+                  <button type="button" data-img="images/waterpump-wireframe.jpg"
+                    data-title="Water Pump CAD • 1.29M Scan" data-meta="Watertight • Crisp Flanges &amp; Bosses"
+                    class="cad-tab px-3 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
                     Mechanical CAD
                   </button>
-                  <button type="button" data-img="images/napoleon-shapefit.jpg" data-title="Automatic Shape Fit" data-meta="11 Fitted Primitives • 312 Ring Guides" class="cad-tab px-3 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
+                  <button type="button" data-img="images/napoleon-shapefit.jpg" data-title="Automatic Shape Fit"
+                    data-meta="11 Fitted Primitives • 312 Ring Guides"
+                    class="cad-tab px-3 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
                     Shape Fit
                   </button>
-                  <button type="button" data-img="images/napoleon-heatmap.jpg" data-title="Real-Time Curvature Heatmap" data-meta="832,299 Pinch Edges • Full Detail" class="cad-tab px-3 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
+                  <button type="button" data-img="images/napoleon-heatmap.jpg" data-title="Real-Time Curvature Heatmap"
+                    data-meta="832,299 Pinch Edges • Full Detail"
+                    class="cad-tab px-3 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
                     Heatmap
                   </button>
-                  <button type="button" data-img="images/napoleon-ribbons.jpg" data-title="8K PBR &amp; Crease Ribbons" data-meta="Albedo + Normal + AO Baked" class="cad-tab px-3 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
+                  <button type="button" data-img="images/napoleon-ribbons.jpg" data-title="8K PBR &amp; Crease Ribbons"
+                    data-meta="Albedo + Normal + AO Baked"
+                    class="cad-tab px-3 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
                     PBR &amp; Ribbons
                   </button>
                 </div>
@@ -192,10 +225,14 @@
               </div>
 
               <div class="relative mt-3 rounded-sm overflow-hidden bg-ink aspect-[16/10]">
-                <img id="cadViewportImg" src="images/napoleon-wireframe.jpg" alt="SmartQuad Studio Desktop Viewport" class="w-full h-full object-cover transition-opacity duration-150">
-                <div class="absolute bottom-3 left-3 right-3 bg-surface-dark/95 border border-rule-dark rounded-sm px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <span id="cadViewportTitle" class="font-headline font-semibold text-body-md text-on-dark">Napoleon 2.24M → 100% Quads</span>
-                  <span id="cadViewportMeta" class="font-mono text-mono-sm text-accent-bright">Adaptive 3-to-1 • 356,367 Quads</span>
+                <img id="cadViewportImg" src="images/napoleon-wireframe.jpg" alt="SmartQuad Studio Desktop Viewport"
+                  class="w-full h-full object-cover transition-opacity duration-150">
+                <div
+                  class="absolute bottom-3 left-3 right-3 bg-surface-dark/95 border border-rule-dark rounded-sm px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span id="cadViewportTitle" class="font-headline font-semibold text-body-md text-on-dark">Napoleon
+                    2.24M → 100% Quads</span>
+                  <span id="cadViewportMeta" class="font-mono text-mono-sm text-accent-bright">Adaptive 3-to-1 • 356,367
+                    Quads</span>
                 </div>
               </div>
             </div>
@@ -209,17 +246,22 @@
           <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-12">
             <div>
               <span class="font-mono text-label-sm uppercase text-accent">01 / Automatic Geometry Intelligence</span>
-              <h2 class="font-headline text-display-lg text-ink mt-2 text-balance">Detects Structure Before You Touch a Slider</h2>
+              <h2 class="font-headline text-display-lg text-ink mt-2 text-balance">Detects Structure Before You Touch a
+                Slider</h2>
             </div>
             <p class="text-body-md text-ink-muted max-w-md text-pretty">
-              Drop in any raw scan or CAD export. SmartQuad recognizes planar walls, cylinders, symmetry, and surface health in real time on your GPU.
+              Drop in any raw scan or CAD export. SmartQuad recognizes planar walls, cylinders, symmetry, and surface
+              health in real time on your GPU.
             </p>
           </div>
 
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-            <div class="lg:col-span-7 rounded-md overflow-hidden border border-rule bg-surface-dark relative aspect-[16/10]">
-              <img src="images/image_1.png" alt="Automatic Shape Fit on Napoleon Statue" class="w-full h-full object-cover scale-125 origin-center">
-              <div class="absolute top-3 left-3 bg-surface-dark/95 border border-rule-dark px-3 py-1.5 rounded-sm font-mono text-mono-sm text-on-dark">
+            <div
+              class="lg:col-span-7 rounded-md overflow-hidden border border-rule bg-surface-dark relative aspect-[16/10]">
+              <img src="images/image_1.png" alt="Automatic Shape Fit on Napoleon Statue"
+                class="w-full h-full object-cover scale-125 origin-center">
+              <div
+                class="absolute top-3 left-3 bg-surface-dark/95 border border-rule-dark px-3 py-1.5 rounded-sm font-mono text-mono-sm text-on-dark">
                 Shape Fit Map: 11 Primitives • 312 Ring Segments
               </div>
             </div>
@@ -229,21 +271,24 @@
                 <span class="material-symbols-outlined text-accent text-headline-md shrink-0">view_in_ar</span>
                 <div>
                   <h3 class="font-headline font-semibold text-title-sm text-ink">Surface &amp; Shape Recognition</h3>
-                  <p class="text-body-md text-ink-muted mt-1">Finds flat walls, machined flanges, cylinders, and tapered pipes at any 3D angle to guide clean ring loops.</p>
+                  <p class="text-body-md text-ink-muted mt-1">Finds flat walls, machined flanges, cylinders, and tapered
+                    pipes at any 3D angle to guide clean ring loops.</p>
                 </div>
               </div>
               <div class="p-5 rounded-md bg-ground border border-rule flex items-start gap-4">
                 <span class="material-symbols-outlined text-cobalt text-headline-md shrink-0">bolt</span>
                 <div>
                   <h3 class="font-headline font-semibold text-title-sm text-ink">Discrete GPU &amp; Multi-Core CPU</h3>
-                  <p class="text-body-md text-ink-muted mt-1">Harnesses NVIDIA, AMD Vulkan, or Apple Silicon Metal for full-detail 6M+ polygon viewports with a 1-click toggle.</p>
+                  <p class="text-body-md text-ink-muted mt-1">Harnesses NVIDIA, AMD Vulkan, or Apple Silicon Metal for
+                    full-detail 6M+ polygon viewports with a 1-click toggle.</p>
                 </div>
               </div>
               <div class="p-5 rounded-md bg-ground border border-rule flex items-start gap-4">
                 <span class="material-symbols-outlined text-ink text-headline-md shrink-0">healing</span>
                 <div>
                   <h3 class="font-headline font-semibold text-title-sm text-ink">Mesh Health &amp; Scan Healing</h3>
-                  <p class="text-body-md text-ink-muted mt-1">Inspects open borders, non-manifold edges, and irregular poles at a glance with automatic watertight repair.</p>
+                  <p class="text-body-md text-ink-muted mt-1">Inspects open borders, non-manifold edges, and irregular
+                    poles at a glance with automatic watertight repair.</p>
                 </div>
               </div>
             </div>
@@ -256,12 +301,14 @@
         <div class="max-w-7xl mx-auto px-6">
           <div class="mb-10">
             <span class="font-mono text-label-sm uppercase text-accent">02 / Specialized Solvers &amp; Methods</span>
-            <h2 class="font-headline text-display-lg text-ink mt-2 text-balance">Pick the Exact Solver for the Asset</h2>
+            <h2 class="font-headline text-display-lg text-ink mt-2 text-balance">Pick the Exact Solver for the Asset
+            </h2>
           </div>
 
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             <div class="lg:col-span-5 flex flex-col gap-2" id="solverSelector">
-              <button type="button" data-solver="smart-auto" class="solver-btn text-left p-4 rounded-md bg-ink text-on-dark border border-ink transition-colors flex items-center justify-between gap-3">
+              <button type="button" data-solver="smart-auto"
+                class="solver-btn text-left p-4 rounded-md bg-ink text-on-dark border border-ink transition-colors flex items-center justify-between gap-3">
                 <div>
                   <div class="font-headline font-semibold text-title-sm">Smart Auto Solver</div>
                   <div class="font-mono text-mono-sm text-on-dark-muted mt-0.5">DEFAULT • HYBRID ORGANIC &amp; CAD</div>
@@ -269,7 +316,8 @@
                 <span class="material-symbols-outlined text-accent">arrow_forward</span>
               </button>
 
-              <button type="button" data-solver="ortho" class="solver-btn text-left p-4 rounded-md bg-surface border border-rule text-ink hover:border-ink transition-colors flex items-center justify-between gap-3">
+              <button type="button" data-solver="ortho"
+                class="solver-btn text-left p-4 rounded-md bg-surface border border-rule text-ink hover:border-ink transition-colors flex items-center justify-between gap-3">
                 <div>
                   <div class="font-headline font-semibold text-title-sm">Fresh Orthogonal Quads</div>
                   <div class="font-mono text-mono-sm text-ink-muted mt-0.5">CLEAN FLOW • ANIMATION READY</div>
@@ -277,7 +325,8 @@
                 <span class="material-symbols-outlined text-ink-dim">arrow_forward</span>
               </button>
 
-              <button type="button" data-solver="exact" class="solver-btn text-left p-4 rounded-md bg-surface border border-rule text-ink hover:border-ink transition-colors flex items-center justify-between gap-3">
+              <button type="button" data-solver="exact"
+                class="solver-btn text-left p-4 rounded-md bg-surface border border-rule text-ink hover:border-ink transition-colors flex items-center justify-between gap-3">
                 <div>
                   <div class="font-headline font-semibold text-title-sm">Direct Feature-Exact</div>
                   <div class="font-mono text-mono-sm text-ink-muted mt-0.5">ZERO BRIDGING • 90° CAD EDGES</div>
@@ -285,7 +334,8 @@
                 <span class="material-symbols-outlined text-ink-dim">arrow_forward</span>
               </button>
 
-              <button type="button" data-solver="rescue" class="solver-btn text-left p-4 rounded-md bg-surface border border-rule text-ink hover:border-ink transition-colors flex items-center justify-between gap-3">
+              <button type="button" data-solver="rescue"
+                class="solver-btn text-left p-4 rounded-md bg-surface border border-rule text-ink hover:border-ink transition-colors flex items-center justify-between gap-3">
                 <div>
                   <div class="font-headline font-semibold text-title-sm">Solid-Wrap Rescue</div>
                   <div class="font-mono text-mono-sm text-ink-muted mt-0.5">SCAN RESCUE • WATERTIGHT</div>
@@ -296,25 +346,31 @@
 
             <div class="lg:col-span-7 bg-surface rounded-md border border-rule p-8">
               <div id="solverDetail">
-                <span class="font-mono text-label-sm uppercase px-2.5 py-1 rounded-sm bg-surface-alt border border-rule text-accent" id="solverBadge">DEFAULT SOLVER</span>
+                <span
+                  class="font-mono text-label-sm uppercase px-2.5 py-1 rounded-sm bg-surface-alt border border-rule text-accent"
+                  id="solverBadge">DEFAULT SOLVER</span>
                 <h3 class="font-headline text-headline-md text-ink mt-4" id="solverTitle">Smart Auto Solver</h3>
                 <p class="text-body-lg text-ink-muted mt-3 text-pretty" id="solverDesc">
-                  Automatically selects fresh orthogonal quad topology for organic sculpts and dense scans while keeping sharp-edged CAD assemblies crisp and exact.
+                  Automatically selects fresh orthogonal quad topology for organic sculpts and dense scans while keeping
+                  sharp-edged CAD assemblies crisp and exact.
                 </p>
                 <div class="mt-6 pt-6 border-t border-rule grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div class="p-4 rounded-sm bg-ground border border-rule">
                     <div class="font-mono text-label-sm uppercase text-ink-dim">Ideal For</div>
-                    <div class="font-body font-medium text-body-md text-ink mt-1" id="solverIdeal">Fast, reliable one-click results on almost any mesh.</div>
+                    <div class="font-body font-medium text-body-md text-ink mt-1" id="solverIdeal">Fast, reliable
+                      one-click results on almost any mesh.</div>
                   </div>
                   <div class="p-4 rounded-sm bg-ground border border-rule">
                     <div class="font-mono text-label-sm uppercase text-ink-dim">Included Modes</div>
-                    <div class="font-body font-medium text-body-md text-ink mt-1" id="solverModes">Adaptive 3-to-1, Minimum Auto, Ribbon-First, Normal Patches</div>
+                    <div class="font-body font-medium text-body-md text-ink mt-1" id="solverModes">Adaptive 3-to-1,
+                      Minimum Auto, Ribbon-First, Normal Patches</div>
                   </div>
                 </div>
               </div>
 
               <div class="mt-6 pt-6 border-t border-rule">
-                <div class="font-mono text-label-sm uppercase text-ink-dim mb-3">Artist Controls Included Across All Solvers</div>
+                <div class="font-mono text-label-sm uppercase text-ink-dim mb-3">Artist Controls Included Across All
+                  Solvers</div>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div class="p-3 rounded-sm bg-surface-alt border border-rule">
                     <div class="font-headline font-semibold text-body-md text-ink">X-Axis Symmetry</div>
@@ -341,40 +397,52 @@
           <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10">
             <div>
               <span class="font-mono text-label-sm uppercase text-accent">03 / Minimum Auto (Zero-Waste)</span>
-              <h2 class="font-headline text-display-lg text-ink mt-2 text-balance">Zero Wasted Quads. Full Silhouette Fidelity.</h2>
+              <h2 class="font-headline text-display-lg text-ink mt-2 text-balance">Zero Wasted Quads. Full Silhouette
+                Fidelity.</h2>
             </div>
             <p class="text-body-md text-ink-muted max-w-md text-pretty">
-              Drag the handle across the Water Pump to compare a dense uniform mesh against Minimum Auto — flat surfaces collapse cleanly while flanges, tubes, and bolt bosses stay razor-sharp.
+              Drag the handle across the Water Pump to compare a dense uniform mesh against Minimum Auto — flat surfaces
+              collapse cleanly while flanges, tubes, and bolt bosses stay razor-sharp.
             </p>
           </div>
 
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div class="lg:col-span-8">
-              <div id="zeroWasteSlider" class="ba-slider relative rounded-md overflow-hidden border border-ink bg-surface-dark aspect-[1400/1032] cursor-ew-resize shadow-sm" tabindex="0" role="slider" aria-label="Before and after Minimum Auto Zero-Waste comparison" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+              <div id="zeroWasteSlider"
+                class="ba-slider relative rounded-md overflow-hidden border border-ink bg-surface-dark aspect-[1400/1032] cursor-ew-resize shadow-sm"
+                tabindex="0" role="slider" aria-label="Before and after Minimum Auto Zero-Waste comparison"
+                aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
                 <!-- AFTER (Bottom full layer: Minimum Auto Zero-Waste) -->
-                <img src="images/waterpump-zero-waste-after.jpg" alt="After: Minimum Auto Zero-Waste Pure-Quad Topology" draggable="false" class="absolute inset-0 w-full h-full object-cover pointer-events-none">
+                <img src="images/waterpump-zero-waste-after.jpg" alt="After: Minimum Auto Zero-Waste Pure-Quad Topology"
+                  draggable="false" class="absolute inset-0 w-full h-full object-cover pointer-events-none">
 
                 <!-- BEFORE (Top clipped layer: Dense Uniform Mesh) -->
-                <img src="images/waterpump-zero-waste-before.jpg" alt="Before: Dense Uniform Wireframe" draggable="false" class="ba-before absolute inset-0 w-full h-full object-cover pointer-events-none">
+                <img src="images/waterpump-zero-waste-before.jpg" alt="Before: Dense Uniform Wireframe"
+                  draggable="false" class="ba-before absolute inset-0 w-full h-full object-cover pointer-events-none">
 
                 <!-- Corner Labels -->
-                <div class="absolute top-3 left-3 z-10 pointer-events-none px-3 py-1.5 rounded-sm bg-surface-dark/90 border border-rule-dark font-mono text-label-sm uppercase text-on-dark">
+                <div
+                  class="absolute top-3 left-3 z-10 pointer-events-none px-3 py-1.5 rounded-sm bg-surface-dark/90 border border-rule-dark font-mono text-label-sm uppercase text-on-dark">
                   Before • Dense Uniform Mesh
                 </div>
-                <div class="absolute top-3 right-3 z-10 pointer-events-none px-3 py-1.5 rounded-sm bg-accent/95 border border-accent-bright/40 font-mono text-label-sm uppercase text-on-accent">
+                <div
+                  class="absolute top-3 right-3 z-10 pointer-events-none px-3 py-1.5 rounded-sm bg-accent/95 border border-accent-bright/40 font-mono text-label-sm uppercase text-on-accent">
                   After • Minimum Auto (Zero-Waste)
                 </div>
 
                 <!-- Bottom Drag Prompt -->
-                <div id="zeroWasteHint" class="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 pointer-events-none px-3.5 py-1.5 rounded-full bg-surface-dark/90 border border-rule-dark font-mono text-mono-sm text-on-dark-muted flex items-center gap-2 transition-opacity duration-300">
+                <div id="zeroWasteHint"
+                  class="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 pointer-events-none px-3.5 py-1.5 rounded-full bg-surface-dark/90 border border-rule-dark font-mono text-mono-sm text-on-dark-muted flex items-center gap-2 transition-opacity duration-300">
                   <span class="material-symbols-outlined text-accent-bright text-body-md">compare_arrows</span>
                   Drag left or right to compare
                 </div>
 
                 <!-- Vertical Divider & Handle -->
-                <div class="ba-divider absolute top-0 bottom-0 z-20 -translate-x-1/2 pointer-events-none flex items-center justify-center">
+                <div
+                  class="ba-divider absolute top-0 bottom-0 z-20 -translate-x-1/2 pointer-events-none flex items-center justify-center">
                   <div class="w-0.5 h-full bg-accent shadow-[0_0_12px_rgba(185,43,21,0.65)]"></div>
-                  <div class="absolute w-11 h-11 rounded-full bg-accent text-on-accent border-2 border-on-dark shadow-lg flex items-center justify-center">
+                  <div
+                    class="absolute w-11 h-11 rounded-full bg-accent text-on-accent border-2 border-on-dark shadow-lg flex items-center justify-center">
                     <span class="material-symbols-outlined text-title-sm">compare_arrows</span>
                   </div>
                 </div>
@@ -386,14 +454,16 @@
                 <span class="font-mono text-label-sm uppercase text-accent">Adaptive Density</span>
                 <h3 class="font-headline font-semibold text-title-sm text-ink mt-1.5">4-Vertex Flats, Dense Curves</h3>
                 <p class="text-body-md text-ink-muted mt-1.5">
-                  Automatically collapses flat walls and planar decks down to their fewest possible quads while dedicating polygon budget strictly to curved transitions and sharp edges.
+                  Automatically collapses flat walls and planar decks down to their fewest possible quads while
+                  dedicating polygon budget strictly to curved transitions and sharp edges.
                 </p>
               </div>
               <div class="p-5 rounded-md bg-ground border border-rule">
                 <span class="font-mono text-label-sm uppercase text-cobalt">Predictable Budgets</span>
                 <h3 class="font-headline font-semibold text-title-sm text-ink mt-1.5">Curved Target + Hard Max Cap</h3>
                 <p class="text-body-md text-ink-muted mt-1.5">
-                  Dial in both your desired curved detail and a strict maximum face ceiling so heavy industrial scans always land on budget for game engines or SubD pipelines.
+                  Dial in both your desired curved detail and a strict maximum face ceiling so heavy industrial scans
+                  always land on budget for game engines or SubD pipelines.
                 </p>
               </div>
               <div class="grid grid-cols-2 gap-3 pt-1">
@@ -416,34 +486,45 @@
         <div class="max-w-7xl mx-auto px-6">
           <div class="mb-10">
             <span class="font-mono text-label-sm uppercase text-accent">04 / Dual-Domain Proof</span>
-            <h2 class="font-headline text-display-lg text-ink mt-2 text-balance">One Engine for Organic Sculpts and Industrial CAD</h2>
+            <h2 class="font-headline text-display-lg text-ink mt-2 text-balance">One Engine for Organic Sculpts and
+              Industrial CAD</h2>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
             <article class="rounded-md border border-rule overflow-hidden bg-ground flex flex-col">
               <div class="aspect-[16/10] bg-surface-dark overflow-hidden relative">
-                <img src="images/image_2.png" alt="Napoleon Statue Pure-Quad Wireframe" class="w-full h-full object-cover scale-125 origin-center">
-                <span class="absolute bottom-3 left-3 bg-surface-dark/95 border border-rule-dark px-3 py-1 rounded-sm font-mono text-mono-sm text-on-dark">2.24M → 356K Quads</span>
+                <img src="images/image_2.png" alt="Napoleon Statue Pure-Quad Wireframe"
+                  class="w-full h-full object-cover scale-125 origin-center">
+                <span
+                  class="absolute bottom-3 left-3 bg-surface-dark/95 border border-rule-dark px-3 py-1 rounded-sm font-mono text-mono-sm text-on-dark">2.24M
+                  → 356K Quads</span>
               </div>
               <div class="p-6 flex-1 flex flex-col">
                 <span class="font-mono text-label-sm uppercase text-cobalt">Organic Sculpts &amp; Statues</span>
-                <h3 class="font-headline text-headline-md text-ink mt-2">Dense Where It Curves, Light Where It&#39;s Flat</h3>
+                <h3 class="font-headline text-headline-md text-ink mt-2">Dense Where It Curves, Light Where It&#39;s
+                  Flat</h3>
                 <p class="text-body-md text-ink-muted mt-2 text-pretty">
-                  Concentrates clean quad loops around facial anatomy and drapery folds while collapsing flat bases down to minimal quads.
+                  Concentrates clean quad loops around facial anatomy and drapery folds while collapsing flat bases down
+                  to minimal quads.
                 </p>
               </div>
             </article>
 
             <article class="rounded-md border border-rule overflow-hidden bg-ground flex flex-col">
               <div class="aspect-[16/10] bg-surface-dark overflow-hidden relative">
-                <img src="images/image_3.png" alt="Industrial Water Pump Pure-Quad Remesh" class="w-full h-full object-cover scale-110 origin-center">
-                <span class="absolute bottom-3 left-3 bg-surface-dark/95 border border-rule-dark px-3 py-1 rounded-sm font-mono text-mono-sm text-on-dark">1.29M Scan • Watertight</span>
+                <img src="images/image_3.png" alt="Industrial Water Pump Pure-Quad Remesh"
+                  class="w-full h-full object-cover scale-110 origin-center">
+                <span
+                  class="absolute bottom-3 left-3 bg-surface-dark/95 border border-rule-dark px-3 py-1 rounded-sm font-mono text-mono-sm text-on-dark">1.29M
+                  Scan • Watertight</span>
               </div>
               <div class="p-6 flex-1 flex flex-col">
                 <span class="font-mono text-label-sm uppercase text-accent">Hard-Surface &amp; Mechanical CAD</span>
-                <h3 class="font-headline text-headline-md text-ink mt-2">Crisp Flanges, Cylinders &amp; Sharp Corners</h3>
+                <h3 class="font-headline text-headline-md text-ink mt-2">Crisp Flanges, Cylinders &amp; Sharp Corners
+                </h3>
                 <p class="text-body-md text-ink-muted mt-2 text-pretty">
-                  Preserves mechanical tolerances, cylindrical bosses, hose necks, and thin ribs — ready for SubD beveling and real-time engines.
+                  Preserves mechanical tolerances, cylindrical bosses, hose necks, and thin ribs — ready for SubD
+                  beveling and real-time engines.
                 </p>
               </div>
             </article>
@@ -457,10 +538,12 @@
           <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10">
             <div>
               <span class="font-mono text-label-sm uppercase text-accent">05 / 6.76M Scan → 4K PBR + AO Pipeline</span>
-              <h2 class="font-headline text-display-lg text-ink mt-2 text-balance">From 6.76M Raw Scan to 4K Baked PBR in One App</h2>
+              <h2 class="font-headline text-display-lg text-ink mt-2 text-balance">From 6.76M Raw Scan to 4K Baked PBR
+                in One App</h2>
             </div>
             <p class="text-body-md text-ink-muted max-w-md text-pretty">
-              Step through every stage on a real 6.76-million-face statue — and drag the divider on any slide to compare before and after at 1:1 resolution.
+              Step through every stage on a real 6.76-million-face statue — and drag the divider on any slide to compare
+              before and after at 1:1 resolution.
             </p>
           </div>
 
@@ -471,60 +554,79 @@
                 <!-- Slide Selector Bar -->
                 <div class="flex flex-wrap items-center justify-between gap-2 pb-3 px-1 border-b border-rule-dark">
                   <div class="flex flex-wrap items-center gap-1.5" id="pbrSlideTabs">
-                    <button type="button" data-slide="0" class="pbr-slide-tab px-2.5 py-1.5 rounded-sm font-mono text-mono-sm bg-accent text-on-accent transition-colors">
+                    <button type="button" data-slide="0"
+                      class="pbr-slide-tab px-2.5 py-1.5 rounded-sm font-mono text-mono-sm bg-accent text-on-accent transition-colors">
                       01 Features
                     </button>
-                    <button type="button" data-slide="1" class="pbr-slide-tab px-2.5 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
+                    <button type="button" data-slide="1"
+                      class="pbr-slide-tab px-2.5 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
                       02 691K Quads
                     </button>
-                    <button type="button" data-slide="2" class="pbr-slide-tab px-2.5 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
+                    <button type="button" data-slide="2"
+                      class="pbr-slide-tab px-2.5 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
                       03 4K Normal
                     </button>
-                    <button type="button" data-slide="3" class="pbr-slide-tab px-2.5 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
+                    <button type="button" data-slide="3"
+                      class="pbr-slide-tab px-2.5 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
                       04 +32-Ray AO
                     </button>
-                    <button type="button" data-slide="4" class="pbr-slide-tab px-2.5 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
+                    <button type="button" data-slide="4"
+                      class="pbr-slide-tab px-2.5 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
                       05 6.76M vs Final
                     </button>
                   </div>
                   <div class="flex items-center gap-1">
-                    <button type="button" id="pbrPrevSlide" aria-label="Previous pipeline slide" class="w-8 h-8 rounded-sm bg-rule-dark text-on-dark hover:bg-accent transition-colors flex items-center justify-center">
+                    <button type="button" id="pbrPrevSlide" aria-label="Previous pipeline slide"
+                      class="w-8 h-8 rounded-sm bg-rule-dark text-on-dark hover:bg-accent transition-colors flex items-center justify-center">
                       <span class="material-symbols-outlined text-body-md">chevron_left</span>
                     </button>
-                    <button type="button" id="pbrNextSlide" aria-label="Next pipeline slide" class="w-8 h-8 rounded-sm bg-rule-dark text-on-dark hover:bg-accent transition-colors flex items-center justify-center">
+                    <button type="button" id="pbrNextSlide" aria-label="Next pipeline slide"
+                      class="w-8 h-8 rounded-sm bg-rule-dark text-on-dark hover:bg-accent transition-colors flex items-center justify-center">
                       <span class="material-symbols-outlined text-body-md">chevron_right</span>
                     </button>
                   </div>
                 </div>
 
                 <!-- Interactive Draggable Comparison Viewport -->
-                <div id="pbrCompareSlider" class="ba-slider relative mt-3 rounded-sm overflow-hidden bg-ink aspect-[1200/1032] cursor-ew-resize" tabindex="0" role="slider" aria-label="Before and after 6.76M to 4K PBR pipeline comparison" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+                <div id="pbrCompareSlider"
+                  class="ba-slider relative mt-3 rounded-sm overflow-hidden bg-ink aspect-[1200/1032] cursor-ew-resize"
+                  tabindex="0" role="slider" aria-label="Before and after 6.76M to 4K PBR pipeline comparison"
+                  aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
                   <!-- AFTER (Right / Bottom layer) -->
-                  <img id="pbrAfterImg" src="images/napoleon-stage2-features.jpg" alt="After pipeline stage" draggable="false" class="absolute inset-0 w-full h-full object-cover pointer-events-none">
+                  <img id="pbrAfterImg" src="images/napoleon-stage2-features.jpg" alt="After pipeline stage"
+                    draggable="false" class="absolute inset-0 w-full h-full object-cover pointer-events-none">
 
                   <!-- BEFORE (Left / Top clipped layer) -->
-                  <img id="pbrBeforeImg" src="images/napoleon-stage1-6m-raw.jpg" alt="Before pipeline stage" draggable="false" class="ba-before absolute inset-0 w-full h-full object-cover pointer-events-none">
+                  <img id="pbrBeforeImg" src="images/napoleon-stage1-6m-raw.jpg" alt="Before pipeline stage"
+                    draggable="false" class="ba-before absolute inset-0 w-full h-full object-cover pointer-events-none">
 
                   <!-- Stage Badges -->
-                  <div id="pbrBeforeLabel" class="absolute top-3 left-3 z-10 pointer-events-none px-2.5 py-1 rounded-sm bg-surface-dark/90 border border-rule-dark font-mono text-label-sm uppercase text-on-dark">
+                  <div id="pbrBeforeLabel"
+                    class="absolute top-3 left-3 z-10 pointer-events-none px-2.5 py-1 rounded-sm bg-surface-dark/90 border border-rule-dark font-mono text-label-sm uppercase text-on-dark">
                     6.76M Raw Scan
                   </div>
-                  <div id="pbrAfterLabel" class="absolute top-3 right-3 z-10 pointer-events-none px-2.5 py-1 rounded-sm bg-accent/95 border border-accent-bright/40 font-mono text-label-sm uppercase text-on-accent">
+                  <div id="pbrAfterLabel"
+                    class="absolute top-3 right-3 z-10 pointer-events-none px-2.5 py-1 rounded-sm bg-accent/95 border border-accent-bright/40 font-mono text-label-sm uppercase text-on-accent">
                     Feature Detection
                   </div>
 
                   <!-- Vertical Divider & Handle -->
-                  <div class="ba-divider absolute top-0 bottom-0 z-20 -translate-x-1/2 pointer-events-none flex items-center justify-center">
+                  <div
+                    class="ba-divider absolute top-0 bottom-0 z-20 -translate-x-1/2 pointer-events-none flex items-center justify-center">
                     <div class="w-0.5 h-full bg-accent shadow-[0_0_12px_rgba(185,43,21,0.65)]"></div>
-                    <div class="absolute w-10 h-10 rounded-full bg-accent text-on-accent border-2 border-on-dark shadow-lg flex items-center justify-center">
+                    <div
+                      class="absolute w-10 h-10 rounded-full bg-accent text-on-accent border-2 border-on-dark shadow-lg flex items-center justify-center">
                       <span class="material-symbols-outlined text-body-lg">compare_arrows</span>
                     </div>
                   </div>
 
                   <!-- Slide Caption Footer -->
-                  <div class="absolute bottom-3 left-3 right-3 z-10 pointer-events-none bg-surface-dark/95 border border-rule-dark rounded-sm px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
-                    <span id="pbrSlideTitle" class="font-headline font-semibold text-body-md text-on-dark">Stage 1 → 2: Automatic Structure &amp; Guide Detection</span>
-                    <span id="pbrSlideMeta" class="font-mono text-mono-sm text-accent-bright">6,763,712 Faces • 7 Shapes • 1,449 Seams</span>
+                  <div
+                    class="absolute bottom-3 left-3 right-3 z-10 pointer-events-none bg-surface-dark/95 border border-rule-dark rounded-sm px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+                    <span id="pbrSlideTitle" class="font-headline font-semibold text-body-md text-on-dark">Stage 1 → 2:
+                      Automatic Structure &amp; Guide Detection</span>
+                    <span id="pbrSlideMeta" class="font-mono text-mono-sm text-accent-bright">6,763,712 Faces • 7 Shapes
+                      • 1,449 Seams</span>
                   </div>
                 </div>
               </div>
@@ -533,10 +635,14 @@
             <!-- RIGHT COLUMN: STAGE DETAILS + 5 PBR CHANNELS -->
             <div class="lg:col-span-5 flex flex-col gap-5">
               <div class="p-6 rounded-md bg-ground border border-rule">
-                <span id="pbrDetailStep" class="font-mono text-label-sm uppercase px-2.5 py-1 rounded-sm bg-surface border border-rule text-accent">SLIDE 1 OF 5</span>
-                <h3 id="pbrDetailHeading" class="font-headline text-headline-md text-ink mt-3">Automatic Feature Detection on 6.76M Polys</h3>
+                <span id="pbrDetailStep"
+                  class="font-mono text-label-sm uppercase px-2.5 py-1 rounded-sm bg-surface border border-rule text-accent">SLIDE
+                  1 OF 5</span>
+                <h3 id="pbrDetailHeading" class="font-headline text-headline-md text-ink mt-3">Automatic Feature
+                  Detection on 6.76M Polys</h3>
                 <p id="pbrDetailDesc" class="text-body-md text-ink-muted mt-2 text-pretty">
-                  Import massive raw photogrammetry scans with tens of thousands of open border edges. SmartQuad analyzes cylindrical forms, structural seams, and silhouette flow automatically before remeshing.
+                  Import massive raw photogrammetry scans with tens of thousands of open border edges. SmartQuad
+                  analyzes cylindrical forms, structural seams, and silhouette flow automatically before remeshing.
                 </p>
               </div>
 
@@ -590,19 +696,23 @@
           <div id="pipeline" class="mt-14 pt-12 border-t border-rule grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="p-5 rounded-md bg-surface border border-rule">
               <div class="font-mono font-bold text-title-sm text-accent">.OBJ + .MTL</div>
-              <p class="text-body-md text-ink-muted mt-1.5">High-speed import &amp; export with UVs and linked PBR maps.</p>
+              <p class="text-body-md text-ink-muted mt-1.5">High-speed import &amp; export with UVs and linked PBR maps.
+              </p>
             </div>
             <div class="p-5 rounded-md bg-surface border border-rule">
               <div class="font-mono font-bold text-title-sm text-ink">.GLB / .glTF</div>
-              <p class="text-body-md text-ink-muted mt-1.5">Single-file export with embedded textures for Unreal &amp; Unity.</p>
+              <p class="text-body-md text-ink-muted mt-1.5">Single-file export with embedded textures for Unreal &amp;
+                Unity.</p>
             </div>
             <div class="p-5 rounded-md bg-surface border border-rule">
               <div class="font-mono font-bold text-title-sm text-ink">.PLY</div>
-              <p class="text-body-md text-ink-muted mt-1.5">Binary &amp; ASCII scan support preserving vertex color data.</p>
+              <p class="text-body-md text-ink-muted mt-1.5">Binary &amp; ASCII scan support preserving vertex color
+                data.</p>
             </div>
             <div class="p-5 rounded-md bg-surface border border-rule">
               <div class="font-mono font-bold text-title-sm text-ink">.STL + .PNG</div>
-              <p class="text-body-md text-ink-muted mt-1.5">Instant CAD &amp; 3D-print import plus standalone PNG map export.</p>
+              <p class="text-body-md text-ink-muted mt-1.5">Instant CAD &amp; 3D-print import plus standalone PNG map
+                export.</p>
             </div>
           </div>
         </div>
@@ -613,11 +723,14 @@
         <div class="max-w-7xl mx-auto px-6">
           <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10">
             <div>
-              <span class="font-mono text-label-sm uppercase text-accent">06 / Multi-Pass Workflow • High-Res Bake Lock</span>
-              <h2 class="font-headline text-display-lg text-ink mt-2 text-balance">96% Fewer Polygons. Zero Detail Left Behind.</h2>
+              <span class="font-mono text-label-sm uppercase text-accent">06 / Multi-Pass Workflow • High-Res Bake
+                Lock</span>
+              <h2 class="font-headline text-display-lg text-ink mt-2 text-balance">96% Fewer Polygons. Zero Detail Left
+                Behind.</h2>
             </div>
             <p class="text-body-md text-ink-muted max-w-md text-pretty">
-              Chain a clean Pass 1 remesh directly into a Pass 2 Zero-Waste reduction — while your original 6.76M scan stays locked in the background for crisp 4K PBR baking.
+              Chain a clean Pass 1 remesh directly into a Pass 2 Zero-Waste reduction — while your original 6.76M scan
+              stays locked in the background for crisp 4K PBR baking.
             </p>
           </div>
 
@@ -627,44 +740,58 @@
               <div class="bg-surface-dark rounded-md border border-ink p-3 shadow-sm">
                 <div class="flex flex-wrap items-center justify-between gap-2 pb-3 px-1 border-b border-rule-dark">
                   <div class="flex flex-wrap items-center gap-1.5" id="mpCompareTabs">
-                    <button type="button" data-mode="0" class="mp-tab px-2.5 py-1.5 rounded-sm font-mono text-mono-sm bg-accent text-on-accent transition-colors">
+                    <button type="button" data-mode="0"
+                      class="mp-tab px-2.5 py-1.5 rounded-sm font-mono text-mono-sm bg-accent text-on-accent transition-colors">
                       6.76M vs 272K Baked
                     </button>
-                    <button type="button" data-mode="1" class="mp-tab px-2.5 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
+                    <button type="button" data-mode="1"
+                      class="mp-tab px-2.5 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
                       272K Baked vs Wire
                     </button>
-                    <button type="button" data-mode="2" class="mp-tab px-2.5 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
+                    <button type="button" data-mode="2"
+                      class="mp-tab px-2.5 py-1.5 rounded-sm font-mono text-mono-sm bg-rule-dark text-on-dark-muted hover:text-on-dark transition-colors">
                       6.76M vs Wire
                     </button>
                   </div>
                   <span class="font-mono text-label-sm text-accent-bright">25× LIGHTER</span>
                 </div>
 
-                <div id="multipassSlider" class="ba-slider relative mt-3 rounded-sm overflow-hidden bg-ink aspect-[960/990] cursor-ew-resize" tabindex="0" role="slider" aria-label="Multi-Pass 6.76M vs 272K baked and wireframe comparison" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+                <div id="multipassSlider"
+                  class="ba-slider relative mt-3 rounded-sm overflow-hidden bg-ink aspect-[960/990] cursor-ew-resize"
+                  tabindex="0" role="slider" aria-label="Multi-Pass 6.76M vs 272K baked and wireframe comparison"
+                  aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
                   <!-- AFTER (Right / Bottom layer) -->
-                  <img id="mpAfterImg" src="images/multipass-272k-baked.jpg" alt="272K 2-Pass Pure-Quad Result with 4K Baked PBR" draggable="false" class="absolute inset-0 w-full h-full object-cover pointer-events-none">
+                  <img id="mpAfterImg" src="images/multipass-272k-baked.jpg"
+                    alt="272K 2-Pass Pure-Quad Result with 4K Baked PBR" draggable="false"
+                    class="absolute inset-0 w-full h-full object-cover pointer-events-none">
 
                   <!-- BEFORE (Left / Top clipped layer) -->
-                  <img id="mpBeforeImg" src="images/multipass-6m-source.jpg" alt="Original 6.76M Raw 3D Scan" draggable="false" class="ba-before absolute inset-0 w-full h-full object-cover pointer-events-none">
+                  <img id="mpBeforeImg" src="images/multipass-6m-source.jpg" alt="Original 6.76M Raw 3D Scan"
+                    draggable="false" class="ba-before absolute inset-0 w-full h-full object-cover pointer-events-none">
 
                   <!-- Corner Badges -->
-                  <div id="mpBeforeLabel" class="absolute top-3 left-3 z-10 pointer-events-none px-2.5 py-1 rounded-sm bg-surface-dark/90 border border-rule-dark font-mono text-label-sm uppercase text-on-dark">
+                  <div id="mpBeforeLabel"
+                    class="absolute top-3 left-3 z-10 pointer-events-none px-2.5 py-1 rounded-sm bg-surface-dark/90 border border-rule-dark font-mono text-label-sm uppercase text-on-dark">
                     6.76M Raw Scan
                   </div>
-                  <div id="mpAfterLabel" class="absolute top-3 right-3 z-10 pointer-events-none px-2.5 py-1 rounded-sm bg-accent/95 border border-accent-bright/40 font-mono text-label-sm uppercase text-on-accent">
+                  <div id="mpAfterLabel"
+                    class="absolute top-3 right-3 z-10 pointer-events-none px-2.5 py-1 rounded-sm bg-accent/95 border border-accent-bright/40 font-mono text-label-sm uppercase text-on-accent">
                     272K Quads • 4K Baked
                   </div>
 
                   <!-- Bottom Drag Hint -->
-                  <div id="mpHint" class="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 pointer-events-none px-3.5 py-1.5 rounded-full bg-surface-dark/90 border border-rule-dark font-mono text-mono-sm text-on-dark-muted flex items-center gap-2 transition-opacity duration-300">
+                  <div id="mpHint"
+                    class="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 pointer-events-none px-3.5 py-1.5 rounded-full bg-surface-dark/90 border border-rule-dark font-mono text-mono-sm text-on-dark-muted flex items-center gap-2 transition-opacity duration-300">
                     <span class="material-symbols-outlined text-accent-bright text-body-md">compare_arrows</span>
                     Drag across the statue to inspect 25× reduction
                   </div>
 
                   <!-- Vertical Divider & Handle -->
-                  <div class="ba-divider absolute top-0 bottom-0 z-20 -translate-x-1/2 pointer-events-none flex items-center justify-center">
+                  <div
+                    class="ba-divider absolute top-0 bottom-0 z-20 -translate-x-1/2 pointer-events-none flex items-center justify-center">
                     <div class="w-0.5 h-full bg-accent shadow-[0_0_12px_rgba(185,43,21,0.65)]"></div>
-                    <div class="absolute w-10 h-10 rounded-full bg-accent text-on-accent border-2 border-on-dark shadow-lg flex items-center justify-center">
+                    <div
+                      class="absolute w-10 h-10 rounded-full bg-accent text-on-accent border-2 border-on-dark shadow-lg flex items-center justify-center">
                       <span class="material-symbols-outlined text-body-lg">compare_arrows</span>
                     </div>
                   </div>
@@ -691,40 +818,49 @@
 
               <div class="flex flex-col gap-3">
                 <div class="p-5 rounded-md bg-surface border border-rule flex items-start gap-4">
-                  <span class="w-8 h-8 rounded-sm bg-surface-alt border border-rule font-mono font-bold text-body-md text-ink flex items-center justify-center shrink-0">01</span>
+                  <span
+                    class="w-8 h-8 rounded-sm bg-surface-alt border border-rule font-mono font-bold text-body-md text-ink flex items-center justify-center shrink-0">01</span>
                   <div>
                     <div class="flex flex-wrap items-center gap-2">
                       <h3 class="font-headline font-semibold text-title-sm text-ink">Pass 1: Clean Watertight Base</h3>
                       <span class="font-mono text-label-sm text-ink-dim">6.76M → 1.12M</span>
                     </div>
                     <p class="text-body-md text-ink-muted mt-1">
-                      Convert a raw, cracked photogrammetry scan (30,012 open edges) into a clean, watertight 1.12M-face base mesh in seconds.
+                      Convert a raw, cracked photogrammetry scan (30,012 open edges) into a clean, watertight 1.12M-face
+                      base mesh in seconds.
                     </p>
                   </div>
                 </div>
 
                 <div class="p-5 rounded-md bg-surface border border-rule flex items-start gap-4">
-                  <span class="w-8 h-8 rounded-sm bg-accent text-on-accent font-mono font-bold text-body-md flex items-center justify-center shrink-0">02</span>
+                  <span
+                    class="w-8 h-8 rounded-sm bg-accent text-on-accent font-mono font-bold text-body-md flex items-center justify-center shrink-0">02</span>
                   <div>
                     <div class="flex flex-wrap items-center gap-2">
-                      <h3 class="font-headline font-semibold text-title-sm text-ink">Pass 2: Minimum Auto Zero-Waste</h3>
+                      <h3 class="font-headline font-semibold text-title-sm text-ink">Pass 2: Minimum Auto Zero-Waste
+                      </h3>
                       <span class="font-mono text-label-sm text-accent">1.12M → 272.9K</span>
                     </div>
                     <p class="text-body-md text-ink-muted mt-1">
-                      Click <strong>Use Result as Pass 2 Base</strong> — no export or re-import. Running Zero-Waste on the clean Pass 1 base preserves every crease, rein, and facial contour with ultra-efficient adaptive quads.
+                      Click <strong>Use Result as Pass 2 Base</strong> — no export or re-import. Running Zero-Waste on
+                      the clean Pass 1 base preserves every crease, rein, and facial contour with ultra-efficient
+                      adaptive quads.
                     </p>
                   </div>
                 </div>
 
                 <div class="p-5 rounded-md bg-surface border border-rule flex items-start gap-4">
-                  <span class="w-8 h-8 rounded-sm bg-ink text-on-dark font-mono font-bold text-body-md flex items-center justify-center shrink-0">03</span>
+                  <span
+                    class="w-8 h-8 rounded-sm bg-ink text-on-dark font-mono font-bold text-body-md flex items-center justify-center shrink-0">03</span>
                   <div>
                     <div class="flex flex-wrap items-center gap-2">
                       <h3 class="font-headline font-semibold text-title-sm text-ink">Background High-Res Bake Lock</h3>
                       <span class="font-mono text-label-sm text-cobalt">4K FROM 6.76M</span>
                     </div>
                     <p class="text-body-md text-ink-muted mt-1">
-                      Your original 6.76M high-res mesh and 8K textures stay permanently locked in memory — so 4K Albedo, High-to-Low Tangent Normals, and AO bake directly from the original master scan with zero generation loss.
+                      Your original 6.76M high-res mesh and 8K textures stay permanently locked in memory — so 4K
+                      Albedo, High-to-Low Tangent Normals, and AO bake directly from the original master scan with zero
+                      generation loss.
                     </p>
                   </div>
                 </div>
@@ -732,21 +868,27 @@
 
               <!-- 3-Thumbnail Quick Strip -->
               <div class="grid grid-cols-3 gap-3 pt-1">
-                <button type="button" data-mp-jump="0" class="mp-thumb group text-left rounded-sm overflow-hidden border border-rule bg-surface-dark hover:border-accent transition-colors">
+                <button type="button" data-mp-jump="0"
+                  class="mp-thumb group text-left rounded-sm overflow-hidden border border-rule bg-surface-dark hover:border-accent transition-colors">
                   <div class="aspect-[4/3] overflow-hidden">
-                    <img src="images/multipass-6m-source.jpg" alt="6.76M Raw Scan" class="w-full h-full object-cover group-hover:scale-105 transition-transform">
+                    <img src="images/multipass-6m-source.jpg" alt="6.76M Raw Scan"
+                      class="w-full h-full object-cover group-hover:scale-105 transition-transform">
                   </div>
                   <div class="px-2.5 py-1.5 font-mono text-label-sm text-on-dark">1. 6.76M Raw</div>
                 </button>
-                <button type="button" data-mp-jump="1" class="mp-thumb group text-left rounded-sm overflow-hidden border border-rule bg-surface-dark hover:border-accent transition-colors">
+                <button type="button" data-mp-jump="1"
+                  class="mp-thumb group text-left rounded-sm overflow-hidden border border-rule bg-surface-dark hover:border-accent transition-colors">
                   <div class="aspect-[4/3] overflow-hidden">
-                    <img src="images/multipass-272k-baked.jpg" alt="272K Baked 4K" class="w-full h-full object-cover group-hover:scale-105 transition-transform">
+                    <img src="images/multipass-272k-baked.jpg" alt="272K Baked 4K"
+                      class="w-full h-full object-cover group-hover:scale-105 transition-transform">
                   </div>
                   <div class="px-2.5 py-1.5 font-mono text-label-sm text-accent-bright">2. 272K + 4K PBR</div>
                 </button>
-                <button type="button" data-mp-jump="2" class="mp-thumb group text-left rounded-sm overflow-hidden border border-rule bg-surface-dark hover:border-accent transition-colors">
+                <button type="button" data-mp-jump="2"
+                  class="mp-thumb group text-left rounded-sm overflow-hidden border border-rule bg-surface-dark hover:border-accent transition-colors">
                   <div class="aspect-[4/3] overflow-hidden">
-                    <img src="images/multipass-272k-wire.jpg" alt="272K Pure-Quad Wireframe" class="w-full h-full object-cover group-hover:scale-105 transition-transform">
+                    <img src="images/multipass-272k-wire.jpg" alt="272K Pure-Quad Wireframe"
+                      class="w-full h-full object-cover group-hover:scale-105 transition-transform">
                   </div>
                   <div class="px-2.5 py-1.5 font-mono text-label-sm text-on-dark">3. 272K Wireframe</div>
                 </button>
@@ -776,13 +918,16 @@
                   <span class="font-headline font-bold text-headline-md text-on-dark">Windows</span>
                   <span class="font-mono text-label-sm px-2 py-0.5 rounded-sm bg-accent text-on-accent">x64 GPU</span>
                 </div>
-                <p class="text-body-md text-on-dark-muted mt-2">Native Windows installer with DirectX 12 &amp; Vulkan discrete GPU acceleration.</p>
+                <p class="text-body-md text-on-dark-muted mt-2">Native Windows installer with DirectX 12 &amp; Vulkan
+                  discrete GPU acceleration.</p>
               </div>
               <div class="flex flex-col gap-2">
-                <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.1.0/SmartQuad.Studio_1.1.0_x64-setup.exe" class="w-full py-2.5 px-4 rounded-sm bg-accent text-on-accent font-headline font-semibold text-body-md text-center hover:opacity-90 transition-opacity">
+                <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.2.0/SmartQuad.Studio_1.2.0_x64-setup.exe"
+                  class="w-full py-2.5 px-4 rounded-sm bg-accent text-on-accent font-headline font-semibold text-body-md text-center hover:opacity-90 transition-opacity">
                   Download Windows (.exe)
                 </a>
-                <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.1.0/SmartQuad.Studio_1.1.0_x64_en-US.msi" class="font-mono text-mono-sm text-on-dark-muted hover:text-on-dark text-center transition-colors">
+                <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.2.0/SmartQuad.Studio_1.2.0_x64_en-US.msi"
+                  class="font-mono text-mono-sm text-on-dark-muted hover:text-on-dark text-center transition-colors">
                   or download .msi installer
                 </a>
               </div>
@@ -792,15 +937,19 @@
               <div>
                 <div class="flex items-center justify-between">
                   <span class="font-headline font-bold text-headline-md text-on-dark">macOS</span>
-                  <span class="font-mono text-label-sm px-2 py-0.5 rounded-sm bg-rule-dark text-on-dark-muted">UNIVERSAL</span>
+                  <span
+                    class="font-mono text-label-sm px-2 py-0.5 rounded-sm bg-rule-dark text-on-dark-muted">UNIVERSAL</span>
                 </div>
-                <p class="text-body-md text-on-dark-muted mt-2">Native Apple Silicon &amp; Intel .dmg build with Metal GPU compute.</p>
+                <p class="text-body-md text-on-dark-muted mt-2">Native Apple Silicon &amp; Intel .dmg build with Metal
+                  GPU compute.</p>
               </div>
               <div class="flex flex-col gap-2">
-                <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.1.0/SmartQuad.Studio_1.1.0_universal.dmg" class="w-full py-2.5 px-4 rounded-sm bg-rule-dark text-on-dark font-headline font-semibold text-body-md text-center hover:opacity-90 transition-opacity">
+                <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.2.0/SmartQuad.Studio_1.2.0_universal.dmg"
+                  class="w-full py-2.5 px-4 rounded-sm bg-rule-dark text-on-dark font-headline font-semibold text-body-md text-center hover:opacity-90 transition-opacity">
                   Download macOS (.dmg)
                 </a>
-                <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.1.0/SmartQuad.Studio_universal.app.tar.gz" class="font-mono text-mono-sm text-on-dark-muted hover:text-on-dark text-center transition-colors">
+                <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.2.0/SmartQuad.Studio_universal.app.tar.gz"
+                  class="font-mono text-mono-sm text-on-dark-muted hover:text-on-dark text-center transition-colors">
                   or download .app.tar.gz
                 </a>
               </div>
@@ -810,18 +959,23 @@
               <div>
                 <div class="flex items-center justify-between">
                   <span class="font-headline font-bold text-headline-md text-on-dark">Linux</span>
-                  <span class="font-mono text-label-sm px-2 py-0.5 rounded-sm bg-rule-dark text-on-dark-muted">.AppImage / .deb</span>
+                  <span class="font-mono text-label-sm px-2 py-0.5 rounded-sm bg-rule-dark text-on-dark-muted">.AppImage
+                    / .deb</span>
                 </div>
-                <p class="text-body-md text-on-dark-muted mt-2">Native Vulkan build for Ubuntu, Fedora, Arch, and Pop!_OS.</p>
+                <p class="text-body-md text-on-dark-muted mt-2">Native Vulkan build for Ubuntu, Fedora, Arch, and
+                  Pop!_OS.</p>
               </div>
               <div class="flex flex-col gap-2">
-                <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.1.0/SmartQuad.Studio_1.1.0_amd64.AppImage" class="w-full py-2.5 px-4 rounded-sm bg-rule-dark text-on-dark font-headline font-semibold text-body-md text-center hover:opacity-90 transition-opacity">
+                <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.2.0/SmartQuad.Studio_1.2.0_amd64.AppImage"
+                  class="w-full py-2.5 px-4 rounded-sm bg-rule-dark text-on-dark font-headline font-semibold text-body-md text-center hover:opacity-90 transition-opacity">
                   Download Linux (.AppImage)
                 </a>
                 <div class="flex items-center justify-center gap-3 font-mono text-mono-sm text-on-dark-muted">
-                  <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.1.0/SmartQuad.Studio_1.1.0_amd64.deb" class="hover:text-on-dark transition-colors">.deb</a>
+                  <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.2.0/SmartQuad.Studio_1.2.0_amd64.deb"
+                    class="hover:text-on-dark transition-colors">.deb</a>
                   <span>•</span>
-                  <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.1.0/SmartQuad.Studio-1.1.0-1.x86_64.rpm" class="hover:text-on-dark transition-colors">.rpm</a>
+                  <a href="https://github.com/kaicent/smartquad-studio/releases/download/v1.2.0/SmartQuad.Studio-1.2.0-1.x86_64.rpm"
+                    class="hover:text-on-dark transition-colors">.rpm</a>
                 </div>
               </div>
             </div>
@@ -832,8 +986,16 @@
 
     <footer class="bg-surface-dark border-t border-rule-dark py-8 text-on-dark-muted text-body-md">
       <div class="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-        <span><strong class="text-on-dark font-headline">SmartQuad Studio</strong> — Adaptive Quad Remesher &amp; 4K PBR Baker</span>
-        <span class="font-mono text-mono-sm">Windows • macOS • Linux</span>
+        <div class="flex flex-col gap-1">
+          <span><strong class="text-on-dark font-headline">SmartQuad Studio</strong> — Adaptive Quad Remesher &amp; 4K PBR
+            Baker</span>
+          <span class="font-mono text-mono-sm text-on-dark-muted">
+            Showcase 3D scan models courtesy of
+            <a href="https://www.artec3d.com/" target="_blank" rel="noopener noreferrer"
+              class="text-on-dark underline decoration-rule-dark underline-offset-4 hover:text-accent-bright hover:decoration-accent-bright transition-colors">Artec 3D (artec3d.com)</a>.
+          </span>
+        </div>
+        <span class="font-mono text-mono-sm shrink-0">Windows • macOS • Linux</span>
       </div>
     </footer>
   </div>
@@ -1151,4 +1313,6 @@
   </script>
 
 
-</body></html>
+</body>
+
+</html>

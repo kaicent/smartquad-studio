@@ -173,9 +173,9 @@ pub fn fast_parallel_qem_simplify(
         }
     }
 
-    // Multi-round parallel independent-set edge collapse (cuts ~35-45% of tris per round;
-    // 34 rounds cleanly scales 10M+ face scans down to any target or tolerance!)
-    for _round in 0..34 {
+    // Multi-round parallel independent-set edge collapse (scales 10M+ face scans cleanly
+    // down to any target triangle count or geometric tolerance!)
+    for _round in 0..64 {
         if cancel.load(AtomicOrdering::Relaxed)
             || tris.len() <= stop_tris
             || (min_target_tris.is_none() && tris.len() <= 55_000)

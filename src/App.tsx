@@ -63,6 +63,10 @@ const METHOD_META: Record<RemeshMethod, { title: string; subtitle: string }> = {
     title: "✦ Smart Auto (Shape-Guided)",
     subtitle: "Auto-fits planes, cylinders, spheres & guides — zero tuning",
   },
+  intrinsic_flow: {
+    title: "✦ Intrinsic Flow (SubD Cross-Field)",
+    subtitle: "Artist-style edge flow for barrels, holes, spokes & organic loops",
+  },
   minimum_auto: {
     title: "✦ Minimum Auto (Zero-Waste)",
     subtitle: "Auto-decides lowest quads without losing detail (4-vert flats)",
@@ -104,6 +108,7 @@ export function App() {
   const [targetFaces, setTargetFaces] = useState(4000);
   const [minDetailLevel, setMinDetailLevel] = useState(0.5);
   const [minMaxFaces, setMinMaxFaces] = useState(150000);
+  const [detailThreshold, setDetailThreshold] = useState(0);
   const [useSymmetry, setUseSymmetry] = useState(false);
   const [pinchAngle, setPinchAngle] = useState(24);
   const [steepAngle, setSteepAngle] = useState(10);
@@ -467,6 +472,7 @@ export function App() {
           organicSensitivity,
           ribbonWidth,
           patchAngle,
+          detailThreshold,
         },
       });
       const payload = decodeBinaryHeatmap(raw);
@@ -511,6 +517,7 @@ export function App() {
       targetFaces,
       minDetailLevel,
       minMaxFaces,
+      detailThreshold,
       textureMode,
       bakeResolution,
       bakeNormal,
@@ -971,7 +978,8 @@ export function App() {
                     </div>
                     <div className="shape-profile-meta">
                       {shapeSummary.planeCount} planes • {shapeSummary.cylinderCount} cyls •{" "}
-                      {shapeSummary.sphereCount} spheres • {shapeSummary.autoGuideCount} auto-guides
+                      {shapeSummary.circleCount ?? 0} circles • {shapeSummary.curveCount ?? 0}{" "}
+                      curves
                     </div>
                   </div>
                 )}
@@ -1047,6 +1055,7 @@ export function App() {
               {(
                 [
                   "smart_auto",
+                  "intrinsic_flow",
                   "minimum_auto",
                   "adaptive_3to1",
                   "ribbon_first",
@@ -1165,6 +1174,26 @@ export function App() {
               </>
             )}
 
+            <div className="control-row" style={{ marginTop: 6 }}>
+              <label className="control-label">
+                <span>Ignore Small Bumps (Detail Filter)</span>
+                <span className="val-pill">
+                  {detailThreshold <= 0.01
+                    ? "Off (All Detail)"
+                    : `${Math.round(detailThreshold * 100)}%`}
+                </span>
+              </label>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={detailThreshold}
+                onChange={(e) => setDetailThreshold(Number(e.target.value))}
+                title="Flattens small surface bumps, embossed cast lettering, and scan speckles onto smooth macro shapes (planes, cylinders & organic surfaces) while preserving sharp structural corners and 4K Normal baking."
+              />
+            </div>
+
             <div className="toggle-row">
               <button
                 className={`toggle-btn ${useSymmetry ? "on" : ""}`}
@@ -1180,7 +1209,9 @@ export function App() {
                 <Flame size={13} />{" "}
                 {heatmap
                   ? "Hide Map"
-                  : method === "smart_auto" || method === "minimum_auto"
+                  : method === "smart_auto" ||
+                      method === "intrinsic_flow" ||
+                      method === "minimum_auto"
                     ? "Preview Shapes"
                     : "Preview Map"}
               </button>
@@ -1191,13 +1222,28 @@ export function App() {
               {method === "smart_auto" && (
                 <div className="auto-hint-box">
                   Automatically classifies hard-surface, hybrid, organic &amp; open shells, fits
-                  planes/cylinders/spheres, aligns principal axes, and locks intersection guide
-                  loops.
+                  planes, cylinders, 3D circles &amp; smooth flowing curves, aligns principal axes,
+                  and locks concentric quad loops.
                   <div className="auto-hint-legend">
                     <span className="leg-plane">■ Planes</span>
                     <span className="leg-cyl">■ Cylinders</span>
-                    <span className="leg-sphere">■ Spheres</span>
-                    <span className="leg-seam">━ Auto-Seams</span>
+                    <span className="leg-sphere">○ Circles</span>
+                    <span className="leg-seam">━ Curves</span>
+                  </div>
+                </div>
+              )}
+
+              {method === "intrinsic_flow" && (
+                <div className="auto-hint-box">
+                  Solves a <strong>surface-intrinsic 4-RoSy cross-field &amp; quad lattice</strong>{" "}
+                  guided by fitted barrels, analytical 3D circles, smooth curves &amp; principal
+                  curvature — producing clean concentric rings, radial spoke flows &amp; organic
+                  loops with <strong>zero voxel holes</strong>.
+                  <div className="auto-hint-legend">
+                    <span className="leg-plane">■ Planes</span>
+                    <span className="leg-cyl">■ Cylinders</span>
+                    <span className="leg-sphere">○ Circles</span>
+                    <span className="leg-seam">━ Curves</span>
                   </div>
                 </div>
               )}
@@ -1331,7 +1377,10 @@ export function App() {
                 </div>
               )}
 
-              {method !== "normal_patch" && method !== "smart_auto" && method !== "minimum_auto" && (
+              {method !== "normal_patch" &&
+                method !== "smart_auto" &&
+                method !== "intrinsic_flow" &&
+                method !== "minimum_auto" && (
                 <div className="mini-slider" style={{ marginTop: 6 }}>
                   <label>
                     <span>Organic Ridge Sensitivity</span>
@@ -1387,6 +1436,7 @@ export function App() {
                   onChange={(e) => setSolver(e.target.value as SolverEngine)}
                 >
                   <option value="auto">Smart Auto (Fresh Quads + CAD Exact)</option>
+                  <option value="intrinsic_field">Intrinsic Flow Quads (SubD Cross-Field)</option>
                   <option value="field_aligned">Parallel Surface Nets (Fresh Orthogonal Quads)</option>
                   <option value="direct_exact">Direct Feature-Exact (Zero Gap Bridging)</option>
                   <option value="solid_wrap">Solid-Wrap (100% Blob-Proof)</option>

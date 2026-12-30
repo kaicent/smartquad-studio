@@ -383,6 +383,76 @@ impl SurfaceBvh {
         }
     }
 
+    /// **Thin-Shell-Safe Normal-Filtered Closest-Point Query:**
+    /// Finds the closest point on the BVH strictly among triangles whose normal agrees with
+    /// `expected_n` (`tri.normal · expected_n >= min_dot`), making opposite-wall triangles
+    /// completely invisible! Guarantees thin curved shells (rolled rim lips, hollow sheets,
+    /// ears, spoke walls) can NEVER bond or snap onto the opposite face.
+    pub fn nearest_point_normal_filtered(
+        &self,
+        query: Vec3,
+        expected_n: Vec3,
+        min_dot: f32,
+        max_dist: f32,
+    ) -> Option<(Vec3, Vec3, f32)> {
+        if self.nodes.is_empty() {
+            return None;
+        }
+        let n = expected_n.normalize_or_zero();
+        if n.length_squared() < 0.25 {
+            return self.nearest_point(query);
+        }
+        let mut best_dist_sq = max_dist * max_dist;
+        let mut best_pt = query;
+        let mut best_n = n;
+        let mut found = false;
+
+        let mut stack = [0u32; 64];
+        let mut sp = 1usize;
+        stack[0] = 0;
+
+        while sp > 0 {
+            sp -= 1;
+            let node = &self.nodes[stack[sp] as usize];
+            if node.aabb.dist_sq_to_point(query) >= best_dist_sq {
+                continue;
+            }
+            if node.count > 0 {
+                let start = node.start as usize;
+                let end = start + node.count as usize;
+                for tri in &self.tris[start..end] {
+                    if tri.normal.dot(n) < min_dot {
+                        continue;
+                    }
+                    let pt = closest_point_on_triangle(query, tri.a, tri.b, tri.c);
+                    let dsq = (query - pt).length_squared();
+                    if dsq < best_dist_sq {
+                        best_dist_sq = dsq;
+                        best_pt = pt;
+                        best_n = tri.normal;
+                        found = true;
+                    }
+                }
+            } else {
+                let dl = self.nodes[node.left as usize].aabb.dist_sq_to_point(query);
+                let dr = self.nodes[node.right as usize].aabb.dist_sq_to_point(query);
+                if dl < dr {
+                    if dr < best_dist_sq && sp < 64 { stack[sp] = node.right; sp += 1; }
+                    if dl < best_dist_sq && sp < 64 { stack[sp] = node.left; sp += 1; }
+                } else {
+                    if dl < best_dist_sq && sp < 64 { stack[sp] = node.left; sp += 1; }
+                    if dr < best_dist_sq && sp < 64 { stack[sp] = node.right; sp += 1; }
+                }
+            }
+        }
+
+        if found {
+            Some((best_pt, best_n, best_dist_sq))
+        } else {
+            None
+        }
+    }
+
     /// **High-to-Low Cage Raycast (with Closest-Point Fallback):**
     /// Casts a ray from `p + low_n * cage_dist` along `-low_n` through `[0, 2 * cage_dist]`
     /// and selects the facing high-poly intersection closest to `p`, eliminating projection bleed

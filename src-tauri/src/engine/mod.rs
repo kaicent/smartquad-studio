@@ -2,6 +2,7 @@ pub mod adaptive;
 pub mod analyze;
 pub mod bvh;
 pub mod direct_quad;
+pub mod field_quad;
 pub mod gpu;
 pub mod heal;
 pub mod io;

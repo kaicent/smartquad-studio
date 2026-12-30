@@ -1,10 +1,16 @@
 export type RemeshMethod =
   | "smart_auto"
+  | "intrinsic_flow"
   | "minimum_auto"
   | "adaptive_3to1"
   | "ribbon_first"
   | "normal_patch";
-export type SolverEngine = "auto" | "field_aligned" | "direct_exact" | "solid_wrap";
+export type SolverEngine =
+  | "auto"
+  | "intrinsic_field"
+  | "field_aligned"
+  | "direct_exact"
+  | "solid_wrap";
 export type ShadingMode = "clay" | "flat" | "normal" | "textured";
 export type ViewTarget = "source" | "result" | "overlay";
 export type TextureMode = "reuse" | "bake" | "none";
@@ -70,6 +76,7 @@ export interface RemeshParams {
   targetFaces: number;
   minDetailLevel: number;
   minMaxFaces?: number;
+  detailThreshold: number;
   textureMode: TextureMode;
   bakeResolution: number;
   bakeNormal: boolean;
@@ -131,6 +138,8 @@ export interface ShapeSummary {
   planeCount: number;
   cylinderCount: number;
   sphereCount: number;
+  circleCount: number;
+  curveCount: number;
   autoGuideCount: number;
   primitiveCoverage: number;
   alignedFrame: boolean;

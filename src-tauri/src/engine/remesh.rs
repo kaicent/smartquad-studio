@@ -526,14 +526,9 @@ fn extract_surface_net_at_spacing(
                         for iz in 0..nz {
                             let row = &mut hits[ry * nz + iz];
                             if row.is_empty() { continue; }
-                            row.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-                            let mut k = 0usize;
-                            let mut inside = false;
-                            for ix in 0..nx {
-                                let x = origin.x + (ix as f32) * h;
-                                while k < row.len() && row[k] < x { inside = !inside; k += 1; }
-                                if inside { local[(ix * rows + ry) * nz + iz] = 1; }
-                            }
+                            fill_scanline_thin_safe(row, origin.x, h, nx, |ix, bits| {
+                                local[(ix * rows + ry) * nz + iz] |= bits;
+                            });
                         }
                     }
                     (y0, rows, local)
@@ -605,14 +600,9 @@ fn extract_surface_net_at_spacing(
                             for iz in 0..nz {
                                 let row = &mut hits[rx * nz + iz];
                                 if row.is_empty() { continue; }
-                                row.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-                                let mut k = 0usize;
-                                let mut inside = false;
-                                for iy in 0..ny {
-                                    let y = origin.y + (iy as f32) * h;
-                                    while k < row.len() && row[k] < y { inside = !inside; k += 1; }
-                                    if inside { out_chunk[(rx * ny + iy) * nz + iz] = 1; }
-                                }
+                                fill_scanline_thin_safe(row, origin.y, h, ny, |iy, bits| {
+                                    out_chunk[(rx * ny + iy) * nz + iz] |= bits;
+                                });
                             }
                         }
                     });
@@ -671,14 +661,9 @@ fn extract_surface_net_at_spacing(
                             for iy in 0..ny {
                                 let row = &mut hits[rx * ny + iy];
                                 if row.is_empty() { continue; }
-                                row.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-                                let mut k = 0usize;
-                                let mut inside = false;
-                                for iz in 0..nz {
-                                    let z = origin.z + (iz as f32) * h;
-                                    while k < row.len() && row[k] < z { inside = !inside; k += 1; }
-                                    if inside { out_chunk[(rx * ny + iy) * nz + iz] = 1; }
-                                }
+                                fill_scanline_thin_safe(row, origin.z, h, nz, |iz, bits| {
+                                    out_chunk[(rx * ny + iy) * nz + iz] |= bits;
+                                });
                             }
                         }
                     });
@@ -691,10 +676,21 @@ fn extract_surface_net_at_spacing(
         return Err("Cancelled".into());
     }
 
-    // Majority vote: inside iff >= 2 of 3 axes agree
+    // Thin-shell-safe 3-axis combine:
+    // - Bulk solid: inside iff >= 2 of 3 axes report parity inside (bit 0)
+    // - Thin sheet / barrel / lip (< 1.45*h): inside if ANY perpendicular even-crossing scanline
+    //   captured a genuine closed solid wall [t_enter, t_exit] right at this voxel (bit 1).
+    //   Air gaps (open mouths, bolt holes, spoke windows) are OUTSIDE intervals so they NEVER bridge!
+    let mut is_thin_cell: Vec<bool> = (0..total_cells)
+        .into_par_iter()
+        .map(|i| ((vx[i] | vy[i] | vz[i]) & 2) != 0)
+        .collect();
     let mut inside_grid: Vec<bool> = (0..total_cells)
         .into_par_iter()
-        .map(|i| vx[i] + vy[i] + vz[i] >= 2)
+        .map(|i| {
+            let votes = (vx[i] & 1) + (vy[i] & 1) + (vz[i] & 1);
+            votes >= 2 || is_thin_cell[i]
+        })
         .collect();
 
     // Resolve any 2x2 diagonal checkerboard saddles (T,F,T,F) so Surface Nets is 100% manifold (nm = 0).
@@ -751,6 +747,96 @@ fn extract_surface_net_at_spacing(
         })
         .collect();
 
+    // Helper: checks if erasing solid cell `(sx, sy, sz)` in plane `plane` (0=XY, 1=XZ, 2=YZ)
+    // would punch a hole through a 1-voxel-thick sheet (zero solid in-plane neighbors outside the 2x2).
+    // If a cell has NO solid in-plane backing behind it (or is flagged thin-wall), we MUST bridge
+    // the 45° diagonal rather than erasing it; if both diagonal solid cells are thick bulk tissue
+    // (like upper & lower lips across an open mouth!), we safely trim 1 corner without bridging!
+    let resolve_saddle = |inside_grid: &mut [bool],
+                          is_thin_cell: &mut [bool],
+                          p00: (usize, usize, usize),
+                          p10: (usize, usize, usize),
+                          p11: (usize, usize, usize),
+                          p01: (usize, usize, usize),
+                          plane: u8|
+     -> Option<(usize, usize, usize)> {
+        let i00 = gidx(p00.0, p00.1, p00.2);
+        let i10 = gidx(p10.0, p10.1, p10.2);
+        let i11 = gidx(p11.0, p11.1, p11.2);
+        let i01 = gidx(p01.0, p01.1, p01.2);
+        let (a, b, c, d) = (inside_grid[i00], inside_grid[i10], inside_grid[i11], inside_grid[i01]);
+        if !(a == c && b == d && a != b) {
+            return None;
+        }
+
+        // Count in-plane 4-neighbors of a solid corner that are ALSO solid (excluding the two empty 2x2 corners)
+        let has_inplane_backing = |grid: &[bool], p: (usize, usize, usize)| -> bool {
+            let (x, y, z) = p;
+            match plane {
+                0 => {
+                    // XY plane
+                    (x > 0 && grid[gidx(x - 1, y, z)])
+                        || (x + 1 < nx && grid[gidx(x + 1, y, z)])
+                        || (y > 0 && grid[gidx(x, y - 1, z)])
+                        || (y + 1 < ny && grid[gidx(x, y + 1, z)])
+                }
+                1 => {
+                    // XZ plane
+                    (x > 0 && grid[gidx(x - 1, y, z)])
+                        || (x + 1 < nx && grid[gidx(x + 1, y, z)])
+                        || (z > 0 && grid[gidx(x, y, z - 1)])
+                        || (z + 1 < nz && grid[gidx(x, y, z + 1)])
+                }
+                _ => {
+                    // YZ plane
+                    (y > 0 && grid[gidx(x, y - 1, z)])
+                        || (y + 1 < ny && grid[gidx(x, y + 1, z)])
+                        || (z > 0 && grid[gidx(x, y, z - 1)])
+                        || (z + 1 < nz && grid[gidx(x, y, z + 1)])
+                }
+            }
+        };
+
+        let (s0_p, s0_i, s1_p, s1_i, e0_p, e0_i, e1_p, e1_i) = if a {
+            (p00, i00, p11, i11, p10, i10, p01, i01)
+        } else {
+            (p10, i10, p01, i01, p00, i00, p11, i11)
+        };
+
+        // Thin sheet stepping diagonally at 45°: either cell is flagged thin-wall OR lacks in-plane backing!
+        let s0_backed = has_inplane_backing(inside_grid, s0_p);
+        let s1_backed = has_inplane_backing(inside_grid, s1_p);
+        let is_thin_sheet = is_thin_cell[s0_i] || is_thin_cell[s1_i] || !s0_backed || !s1_backed;
+
+        let n_e0 = solid_nbrs_6(inside_grid, e0_p.0, e0_p.1, e0_p.2);
+        let n_e1 = solid_nbrs_6(inside_grid, e1_p.0, e1_p.1, e1_p.2);
+
+        if is_thin_sheet {
+            // Bridge the diagonal on the better-supported side -> 0 holes in thin curved shells!
+            if n_e0 >= n_e1 {
+                inside_grid[e0_i] = true;
+                is_thin_cell[e0_i] = true;
+                Some(e0_p)
+            } else {
+                inside_grid[e1_i] = true;
+                is_thin_cell[e1_i] = true;
+                Some(e1_p)
+            }
+        } else if n_e0 >= 5 {
+            inside_grid[e0_i] = true;
+            Some(e0_p)
+        } else if n_e1 >= 5 {
+            inside_grid[e1_i] = true;
+            Some(e1_p)
+        } else {
+            // Both sides are thick bulk solids kissing across an air gap -> trim 1 corner safely!
+            inside_grid[s0_i] = false;
+            Some(s0_p)
+        }
+    };
+
+    let mut bridged_cnt = 0usize;
+    let mut erased_cnt = 0usize;
     for _pass in 0..8 {
         if dirty_cells.is_empty() {
             break;
@@ -761,89 +847,42 @@ fn extract_surface_net_at_spacing(
                 continue;
             }
             let mut changed: Option<(usize, usize, usize)> = None;
-            // XY saddle
             if x + 1 < nx - 1 && y + 1 < ny - 1 {
-                let (i00, i10, i11, i01) = (
-                    gidx(x, y, z),
-                    gidx(x + 1, y, z),
-                    gidx(x + 1, y + 1, z),
-                    gidx(x, y + 1, z),
+                changed = resolve_saddle(
+                    &mut inside_grid,
+                    &mut is_thin_cell,
+                    (x, y, z),
+                    (x + 1, y, z),
+                    (x + 1, y + 1, z),
+                    (x, y + 1, z),
+                    0,
                 );
-                let (a, b, c, d) = (inside_grid[i00], inside_grid[i10], inside_grid[i11], inside_grid[i01]);
-                if a == c && b == d && a != b {
-                    if a {
-                        if solid_nbrs_6(&inside_grid, x + 1, y, z) >= 5 {
-                            inside_grid[i10] = true;
-                            changed = Some((x + 1, y, z));
-                        } else {
-                            inside_grid[i00] = false;
-                            changed = Some((x, y, z));
-                        }
-                    } else if solid_nbrs_6(&inside_grid, x, y, z) >= 5 {
-                        inside_grid[i00] = true;
-                        changed = Some((x, y, z));
-                    } else {
-                        inside_grid[i10] = false;
-                        changed = Some((x + 1, y, z));
-                    }
-                }
             }
-            // XZ saddle
             if changed.is_none() && x + 1 < nx - 1 && z + 1 < nz - 1 {
-                let (i00, i10, i11, i01) = (
-                    gidx(x, y, z),
-                    gidx(x + 1, y, z),
-                    gidx(x + 1, y, z + 1),
-                    gidx(x, y, z + 1),
+                changed = resolve_saddle(
+                    &mut inside_grid,
+                    &mut is_thin_cell,
+                    (x, y, z),
+                    (x + 1, y, z),
+                    (x + 1, y, z + 1),
+                    (x, y, z + 1),
+                    1,
                 );
-                let (a, b, c, d) = (inside_grid[i00], inside_grid[i10], inside_grid[i11], inside_grid[i01]);
-                if a == c && b == d && a != b {
-                    if a {
-                        if solid_nbrs_6(&inside_grid, x + 1, y, z) >= 5 {
-                            inside_grid[i10] = true;
-                            changed = Some((x + 1, y, z));
-                        } else {
-                            inside_grid[i00] = false;
-                            changed = Some((x, y, z));
-                        }
-                    } else if solid_nbrs_6(&inside_grid, x, y, z) >= 5 {
-                        inside_grid[i00] = true;
-                        changed = Some((x, y, z));
-                    } else {
-                        inside_grid[i10] = false;
-                        changed = Some((x + 1, y, z));
-                    }
-                }
             }
-            // YZ saddle
             if changed.is_none() && y + 1 < ny - 1 && z + 1 < nz - 1 {
-                let (i00, i10, i11, i01) = (
-                    gidx(x, y, z),
-                    gidx(x, y + 1, z),
-                    gidx(x, y + 1, z + 1),
-                    gidx(x, y, z + 1),
+                changed = resolve_saddle(
+                    &mut inside_grid,
+                    &mut is_thin_cell,
+                    (x, y, z),
+                    (x, y + 1, z),
+                    (x, y + 1, z + 1),
+                    (x, y, z + 1),
+                    2,
                 );
-                let (a, b, c, d) = (inside_grid[i00], inside_grid[i10], inside_grid[i11], inside_grid[i01]);
-                if a == c && b == d && a != b {
-                    if a {
-                        if solid_nbrs_6(&inside_grid, x, y + 1, z) >= 5 {
-                            inside_grid[i10] = true;
-                            changed = Some((x, y + 1, z));
-                        } else {
-                            inside_grid[i00] = false;
-                            changed = Some((x, y, z));
-                        }
-                    } else if solid_nbrs_6(&inside_grid, x, y, z) >= 5 {
-                        inside_grid[i00] = true;
-                        changed = Some((x, y, z));
-                    } else {
-                        inside_grid[i10] = false;
-                        changed = Some((x, y + 1, z));
-                    }
-                }
             }
 
             if let Some((cx, cy, cz)) = changed {
+                if inside_grid[gidx(cx, cy, cz)] { bridged_cnt += 1; } else { erased_cnt += 1; }
                 let x0 = cx.saturating_sub(1).max(1);
                 let y0 = cy.saturating_sub(1).max(1);
                 let z0 = cz.saturating_sub(1).max(1);
@@ -861,22 +900,37 @@ fn extract_surface_net_at_spacing(
         }
         dirty_cells = next_dirty.into_iter().collect();
     }
+    let _ = (bridged_cnt, erased_cnt);
 
     let is_in = |x: usize, y: usize, z: usize| -> bool { inside_grid[gidx(x, y, z)] };
 
-    // Create 1 dual vertex per active voxel cell (cx, cy, cz) in [0..nx-1) x [0..ny-1) x [0..nz-1)
+    // Manifold Multi-Component Surface Nets (ZERO pinch vertices, ZERO thin-wall welding!):
+    // Most active voxel cells emit 1 dual vertex in `cell_vert`. Any cell whose sign-changing
+    // edges form 2+ disjoint surface sheets (e.g., opposite sides of a thin 1-voxel car-rim
+    // barrel or 3D body-diagonal corners) gets 1 independent dual vertex per sheet in `multi_cell_verts`!
     let cx_n = nx - 1;
     let cy_n = ny - 1;
     let cz_n = nz - 1;
     let cidx = |x: usize, y: usize, z: usize| -> usize { (x * cy_n + y) * cz_n + z };
 
+    const MULTI_SENTINEL: u32 = u32::MAX - 1;
     let mut cell_vert = vec![u32::MAX; cx_n * cy_n * cz_n];
+    let mut multi_cell_verts: FxHashMap<usize, [u32; 12]> = FxHashMap::default();
     let mut positions: Vec<Vec3> = Vec::new();
 
     const CUBE_EDGES: [(usize, usize); 12] = [
         (0, 1), (2, 3), (4, 5), (6, 7),
         (0, 2), (1, 3), (4, 6), (5, 7),
         (0, 4), (1, 5), (2, 6), (3, 7),
+    ];
+    // Each of the 6 cube faces lists its 4 incident edge indices in `CUBE_EDGES`
+    const CUBE_FACES: [[usize; 4]; 6] = [
+        [0, 5, 1, 4],   // z = 0
+        [2, 7, 3, 6],   // z = 1
+        [0, 9, 2, 8],   // y = 0
+        [1, 11, 3, 10], // y = 1
+        [4, 10, 6, 8],  // x = 0
+        [5, 11, 7, 9],  // x = 1
     ];
 
     for x in 0..cx_n {
@@ -896,6 +950,65 @@ fn extract_surface_net_at_spacing(
                 if c_in.iter().all(|&b| b == first) {
                     continue;
                 }
+
+                let mut active_mask = 0u16;
+                for (ei, &(a, b)) in CUBE_EDGES.iter().enumerate() {
+                    if c_in[a] != c_in[b] {
+                        active_mask |= 1u16 << ei;
+                    }
+                }
+
+                // Build edge-to-edge adjacency across cube faces (each non-saddle active face has 2 active edges)
+                let mut e_adj = [0u16; 12];
+                for face in &CUBE_FACES {
+                    let mut f_act = [0usize; 4];
+                    let mut f_cnt = 0usize;
+                    for &ei in face {
+                        if (active_mask & (1u16 << ei)) != 0 {
+                            f_act[f_cnt] = ei;
+                            f_cnt += 1;
+                        }
+                    }
+                    if f_cnt == 2 {
+                        let (e0, e1) = (f_act[0], f_act[1]);
+                        e_adj[e0] |= 1u16 << e1;
+                        e_adj[e1] |= 1u16 << e0;
+                    } else if f_cnt == 4 {
+                        // Rare residual face saddle: connect adjacent pairs around face
+                        for i in 0..4 {
+                            let e0 = f_act[i];
+                            let e1 = f_act[(i + 1) % 4];
+                            e_adj[e0] |= 1u16 << e1;
+                            e_adj[e1] |= 1u16 << e0;
+                        }
+                    }
+                }
+
+                // Find connected edge cycles inside this voxel cube (1 for normal cells, 2+ for thin/diagonal cells!)
+                let mut visited = 0u16;
+                let mut comps: [u16; 4] = [0; 4];
+                let mut n_comps = 0usize;
+                for ei in 0..12 {
+                    if (active_mask & (1u16 << ei)) == 0 || (visited & (1u16 << ei)) != 0 {
+                        continue;
+                    }
+                    let mut comp = 0u16;
+                    let mut stack = 1u16 << ei;
+                    visited |= stack;
+                    while stack != 0 {
+                        let cur = stack.trailing_zeros() as usize;
+                        stack &= stack - 1;
+                        comp |= 1u16 << cur;
+                        let nexts = e_adj[cur] & !visited;
+                        visited |= nexts;
+                        stack |= nexts;
+                    }
+                    if n_comps < 4 {
+                        comps[n_comps] = comp;
+                        n_comps += 1;
+                    }
+                }
+
                 let base = origin + Vec3::new(x as f32 * h, y as f32 * h, z as f32 * h);
                 let corners = [
                     base,
@@ -907,20 +1020,56 @@ fn extract_surface_net_at_spacing(
                     base + Vec3::new(0.0, h, h),
                     base + Vec3::new(h, h, h),
                 ];
-                let mut sum = Vec3::ZERO;
-                let mut cnt = 0.0f32;
-                for &(a, b) in &CUBE_EDGES {
-                    if c_in[a] != c_in[b] {
-                        sum += (corners[a] + corners[b]) * 0.5;
-                        cnt += 1.0;
+
+                let ci = cidx(x, y, z);
+                if n_comps <= 1 {
+                    let mut sum = Vec3::ZERO;
+                    let mut cnt = 0.0f32;
+                    for (ei, &(a, b)) in CUBE_EDGES.iter().enumerate() {
+                        if (active_mask & (1u16 << ei)) != 0 {
+                            sum += (corners[a] + corners[b]) * 0.5;
+                            cnt += 1.0;
+                        }
                     }
+                    let vi = positions.len() as u32;
+                    positions.push(if cnt > 0.0 { sum / cnt } else { base + Vec3::splat(h * 0.5) });
+                    cell_vert[ci] = vi;
+                } else {
+                    let mut edge_map = [u32::MAX; 12];
+                    for c in 0..n_comps {
+                        let mask = comps[c];
+                        let mut sum = Vec3::ZERO;
+                        let mut cnt = 0.0f32;
+                        for (ei, &(a, b)) in CUBE_EDGES.iter().enumerate() {
+                            if (mask & (1u16 << ei)) != 0 {
+                                sum += (corners[a] + corners[b]) * 0.5;
+                                cnt += 1.0;
+                            }
+                        }
+                        let vi = positions.len() as u32;
+                        positions.push(if cnt > 0.0 { sum / cnt } else { base + Vec3::splat(h * 0.5) });
+                        for ei in 0..12 {
+                            if (mask & (1u16 << ei)) != 0 {
+                                edge_map[ei] = vi;
+                            }
+                        }
+                    }
+                    cell_vert[ci] = MULTI_SENTINEL;
+                    multi_cell_verts.insert(ci, edge_map);
                 }
-                let vi = positions.len() as u32;
-                positions.push(if cnt > 0.0 { sum / cnt } else { base + Vec3::splat(h * 0.5) });
-                cell_vert[cidx(x, y, z)] = vi;
             }
         }
     }
+
+    let lookup_v = |x: usize, y: usize, z: usize, local_edge: usize| -> u32 {
+        let ci = cidx(x, y, z);
+        let v = cell_vert[ci];
+        if v == MULTI_SENTINEL {
+            multi_cell_verts.get(&ci).map(|m| m[local_edge]).unwrap_or(u32::MAX)
+        } else {
+            v
+        }
+    };
 
     let mut faces: Vec<Vec<u32>> = Vec::with_capacity(positions.len());
 
@@ -933,10 +1082,10 @@ fn extract_surface_net_at_spacing(
                 if s0 == s1 {
                     continue;
                 }
-                let v0 = cell_vert[cidx(x, y - 1, z - 1)];
-                let v1 = cell_vert[cidx(x, y, z - 1)];
-                let v2 = cell_vert[cidx(x, y, z)];
-                let v3 = cell_vert[cidx(x, y - 1, z)];
+                let v0 = lookup_v(x, y - 1, z - 1, 3);
+                let v1 = lookup_v(x, y, z - 1, 2);
+                let v2 = lookup_v(x, y, z, 0);
+                let v3 = lookup_v(x, y - 1, z, 1);
                 if v0 != u32::MAX && v1 != u32::MAX && v2 != u32::MAX && v3 != u32::MAX {
                     if s0 {
                         faces.push(vec![v0, v1, v2, v3]); // outward +X
@@ -957,10 +1106,10 @@ fn extract_surface_net_at_spacing(
                 if s0 == s1 {
                     continue;
                 }
-                let v0 = cell_vert[cidx(x - 1, y, z - 1)];
-                let v1 = cell_vert[cidx(x - 1, y, z)];
-                let v2 = cell_vert[cidx(x, y, z)];
-                let v3 = cell_vert[cidx(x, y, z - 1)];
+                let v0 = lookup_v(x - 1, y, z - 1, 7);
+                let v1 = lookup_v(x - 1, y, z, 5);
+                let v2 = lookup_v(x, y, z, 4);
+                let v3 = lookup_v(x, y, z - 1, 6);
                 if v0 != u32::MAX && v1 != u32::MAX && v2 != u32::MAX && v3 != u32::MAX {
                     if s0 {
                         faces.push(vec![v0, v1, v2, v3]); // outward +Y
@@ -981,10 +1130,10 @@ fn extract_surface_net_at_spacing(
                 if s0 == s1 {
                     continue;
                 }
-                let v0 = cell_vert[cidx(x - 1, y - 1, z)];
-                let v1 = cell_vert[cidx(x, y - 1, z)];
-                let v2 = cell_vert[cidx(x, y, z)];
-                let v3 = cell_vert[cidx(x - 1, y, z)];
+                let v0 = lookup_v(x - 1, y - 1, z, 11);
+                let v1 = lookup_v(x, y - 1, z, 10);
+                let v2 = lookup_v(x, y, z, 8);
+                let v3 = lookup_v(x - 1, y, z, 9);
                 if v0 != u32::MAX && v1 != u32::MAX && v2 != u32::MAX && v3 != u32::MAX {
                     if s0 {
                         faces.push(vec![v0, v1, v2, v3]); // outward +Z
@@ -997,6 +1146,71 @@ fn extract_surface_net_at_spacing(
     }
 
     Ok(PolyMesh::new(positions, faces))
+}
+
+/// Fills a 1D scanline with BOTH standard parity (bit 0) AND sub-voxel thin-wall capture (bit 1).
+/// On clean closed enter/exit intervals `[t_enter, t_exit]` thinner than `1.45*h` (like car rim
+/// barrels, sheet metal, armor plates, rolled lips, and hollow vases), guarantees at least 1 grid
+/// node captures the solid metal wall — preventing Swiss-cheese holes WITHOUT ever bridging air gaps!
+#[inline]
+fn fill_scanline_thin_safe(
+    row: &mut Vec<f32>,
+    origin_a: f32,
+    h: f32,
+    n: usize,
+    mut mark: impl FnMut(usize, u8),
+) {
+    if row.is_empty() || n < 3 {
+        return;
+    }
+    row.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+    let inv_h = 1.0 / h.max(1e-8);
+
+    if row.len() >= 2 && (row.len() & 1) == 0 {
+        let min_thin = h * 0.025;
+        let max_thin = h * 2.50;
+        for pair in row.chunks_exact(2) {
+            let t0 = pair[0];
+            let t1 = pair[1];
+            let thick = t1 - t0;
+            if thick <= 1e-6 * h {
+                continue;
+            }
+            // Grid indices strictly inside (t0, t1)
+            let i_start = (((t0 - origin_a) * inv_h).floor() as isize + 1).max(0) as usize;
+            let i_end = (((t1 - origin_a) * inv_h).ceil() as isize - 1).min(n as isize - 1);
+            let is_thin = thick >= min_thin && thick <= max_thin;
+            let mut marked_any = false;
+            if i_end >= i_start as isize {
+                let bits = if is_thin { 3u8 } else { 1u8 };
+                for idx in i_start..=(i_end as usize) {
+                    mark(idx, bits);
+                    marked_any = true;
+                }
+            }
+            // Thin metal sheet slipped completely between two consecutive grid nodes -> capture nearest!
+            if !marked_any && is_thin {
+                let mid = 0.5 * (t0 + t1);
+                let i_mid = (((mid - origin_a) * inv_h).round() as isize)
+                    .clamp(1, (n as isize) - 2) as usize;
+                mark(i_mid, 2u8);
+            }
+        }
+    } else {
+        // Fallback for rare odd-crossing grazing/open scanlines: standard parity only (no thin bit)
+        let mut k = 0usize;
+        let mut inside = false;
+        for idx in 0..n {
+            let coord = origin_a + (idx as f32) * h;
+            while k < row.len() && row[k] < coord {
+                inside = !inside;
+                k += 1;
+            }
+            if inside {
+                mark(idx, 1u8);
+            }
+        }
+    }
 }
 
 /// Topology-safe Botsch-Kobbelt incremental isotropic remesher:

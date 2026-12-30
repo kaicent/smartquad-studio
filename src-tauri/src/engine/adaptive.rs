@@ -497,6 +497,8 @@ pub fn relax_and_project_mesh(
     }
 
     let f = factor.clamp(0.0, 1.0);
+    let diag = mesh.bbox_diag().max(1e-4);
+    let probe_dist = (diag * 0.016).max(1e-4);
     let mut scratch = mesh.positions.clone();
     let has_bvh = !source_bvh.is_empty();
     let unpinned_indices: Vec<usize> = (0..n_verts)
@@ -504,8 +506,16 @@ pub fn relax_and_project_mesh(
         .collect();
     let mut proj_queries: Vec<Vec3> = Vec::with_capacity(unpinned_indices.len());
 
+    // Detect global normal orientation relative to source_bvh once (handles inverted-winding STLs)
+    let norm_sign = if has_bvh {
+        estimate_bvh_normal_sign(mesh, source_bvh)
+    } else {
+        1.0
+    };
+
     for iter in 0..iterations {
         let do_project = has_bvh && (iter + 1 == iterations || iter % 2 == 1);
+        let v_normals = mesh.compute_vertex_normals();
         let prev = &mesh.positions;
         scratch
             .par_iter_mut()
@@ -520,7 +530,16 @@ pub fn relax_and_project_mesh(
                     avg += prev[ni as usize];
                 }
                 avg /= adj[vi].len() as f32;
-                *out_pos = prev[vi].lerp(avg, f);
+                let delta = avg - prev[vi];
+                let vn = v_normals[vi];
+                // Tangential Laplacian: slides along the surface without radially shrinking thin shells
+                // (prevents thin car-rim barrels & rolled lips from collapsing onto the opposite wall!)
+                let tan_delta = if vn.length_squared() > 0.25 {
+                    delta - vn * delta.dot(vn)
+                } else {
+                    delta
+                };
+                *out_pos = prev[vi] + tan_delta * f;
             });
 
         if do_project && !unpinned_indices.is_empty() {
@@ -528,8 +547,25 @@ pub fn relax_and_project_mesh(
             proj_queries.extend(unpinned_indices.iter().map(|&vi| scratch[vi]));
             let hits = source_bvh.nearest_point_batch(&proj_queries);
             for (&vi, hit) in unpinned_indices.iter().zip(hits.into_iter()) {
-                if let Some((proj, _, _)) = hit {
-                    scratch[vi] = proj;
+                if let Some((proj, sn, d2)) = hit {
+                    let vn = v_normals[vi];
+                    let bad_normal =
+                        vn.length_squared() > 0.25 && sn.dot(vn) * norm_sign < 0.28;
+                    if bad_normal || d2 > (probe_dist * 0.85).powi(2) {
+                        // Prevent snapping across a thin sheet or rolled lip onto the opposite wall!
+                        if let Some(same_side) =
+                            raycast_same_side(source_bvh, scratch[vi], vn, norm_sign, probe_dist)
+                        {
+                            scratch[vi] = same_side;
+                        } else if !bad_normal {
+                            scratch[vi] = proj;
+                        } else {
+                            // Keep safe pre-step position rather than bonding onto the opposite shell!
+                            scratch[vi] = mesh.positions[vi];
+                        }
+                    } else {
+                        scratch[vi] = proj;
+                    }
                 }
             }
         }
@@ -537,17 +573,123 @@ pub fn relax_and_project_mesh(
     }
 }
 
-/// GPU/CPU batch snap of all vertices onto `source_bvh` (used for live Shrinkwrap detail projection).
+/// GPU/CPU batch snap of all vertices onto `source_bvh` with strict thin-shell normal consistency so
+/// thin walls (car rim barrels, rolled lips, sheet metal, hollow shells) NEVER bond to the opposite wall!
 pub fn project_onto_bvh(mesh: &mut PolyMesh, source_bvh: &SurfaceBvh) {
     if source_bvh.is_empty() || mesh.positions.is_empty() {
         return;
     }
+    let diag = mesh.bbox_diag().max(1e-4);
+    let probe_dist = (diag * 0.015).max(1e-4);
+    let v_normals = mesh.compute_vertex_normals();
+    let norm_sign = estimate_bvh_normal_sign(mesh, source_bvh);
+
     let hits = source_bvh.nearest_point_batch(&mesh.positions);
-    for (p, hit) in mesh.positions.iter_mut().zip(hits.into_iter()) {
-        if let Some((proj, _, _)) = hit {
-            *p = proj;
+    let flipped: Vec<(usize, Vec3, Vec3)> = mesh
+        .positions
+        .iter_mut()
+        .enumerate()
+        .zip(hits.into_iter())
+        .filter_map(|((vi, p), hit)| {
+            let (proj, sn, d2) = hit?;
+            let vn = v_normals[vi];
+            if vn.length_squared() > 0.25 && sn.dot(vn) * norm_sign < 0.28 {
+                Some((vi, *p, vn))
+            } else if d2 <= (probe_dist * 1.6).powi(2) {
+                *p = proj;
+                None
+            } else {
+                Some((vi, *p, vn))
+            }
+        })
+        .collect();
+
+    if !flipped.is_empty() {
+        let fixed: Vec<(usize, Option<Vec3>)> = flipped
+            .par_iter()
+            .map(|&(vi, p, vn)| (vi, raycast_same_side(source_bvh, p, vn, norm_sign, probe_dist)))
+            .collect();
+        for (vi, opt_pt) in fixed {
+            if let Some(pt) = opt_pt {
+                mesh.positions[vi] = pt;
+            }
         }
     }
+}
+
+/// Projects arbitrary `(point, normal)` pairs onto `source_bvh` while strictly rejecting opposite-wall
+/// snaps (`sn · vn * norm_sign < 0.28`) so thin shells never weld together!
+pub fn project_points_same_side(
+    pts: &[Vec3],
+    normals: &[Vec3],
+    source_bvh: &SurfaceBvh,
+    norm_sign: f32,
+    probe_dist: f32,
+) -> Vec<Vec3> {
+    if pts.is_empty() || source_bvh.is_empty() {
+        return pts.to_vec();
+    }
+    let hits = source_bvh.nearest_point_batch(pts);
+    let max_d2 = (probe_dist * 1.25).powi(2);
+    pts.par_iter()
+        .zip(normals.par_iter())
+        .zip(hits.into_par_iter())
+        .map(|((&p, &vn), hit)| {
+            let Some((proj, sn, d2)) = hit else {
+                return p;
+            };
+            let has_n = vn.length_squared() > 0.25;
+            if !has_n {
+                return if d2 <= max_d2 { proj } else { p };
+            }
+            if sn.dot(vn) * norm_sign >= 0.30 && d2 <= max_d2 {
+                proj
+            } else if let Some(ss) = raycast_same_side(source_bvh, p, vn, norm_sign, probe_dist) {
+                ss
+            } else {
+                p
+            }
+        })
+        .collect()
+}
+
+pub fn estimate_bvh_normal_sign(mesh: &PolyMesh, source_bvh: &SurfaceBvh) -> f32 {
+    if mesh.faces.is_empty() || source_bvh.is_empty() {
+        return 1.0;
+    }
+    let f_normals = mesh.compute_face_normals();
+    let step = (mesh.faces.len() / 64).max(1);
+    let mut dot_sum = 0.0f32;
+    for fi in (0..mesh.faces.len()).step_by(step) {
+        if let Some((_, sn, _)) = source_bvh.nearest_point(mesh.face_center(fi)) {
+            dot_sum += f_normals[fi].dot(sn);
+        }
+    }
+    if dot_sum < 0.0 { -1.0 } else { 1.0 }
+}
+
+#[inline]
+fn raycast_same_side(
+    source_bvh: &SurfaceBvh,
+    p: Vec3,
+    vn: Vec3,
+    norm_sign: f32,
+    probe: f32,
+) -> Option<Vec3> {
+    let exp_n = (vn * norm_sign).normalize_or_zero();
+    if exp_n.length_squared() < 0.25 {
+        return None;
+    }
+    // Primary: exact BVH closest-point query over ONLY same-facing triangles (`tri.n · exp_n >= 0.30`).
+    // Opposite-wall triangles are completely invisible, so thin rolled lips & hollow shells NEVER bond!
+    if let Some((pt, _, _)) = source_bvh.nearest_point_normal_filtered(p, exp_n, 0.30, probe * 1.35)
+    {
+        return Some(pt);
+    }
+    // Gentle fallback for very sharp lip crests (normal angle up to ~80° from smooth vertex normal)
+    source_bvh
+        .nearest_point_normal_filtered(p, exp_n, 0.12, probe * 1.15)
+        .map(|(pt, _, _)| pt)
 }
 
 /// Transfers per-vertex colors from the full-res source BVH onto `mesh` via GPU/CPU batch query.

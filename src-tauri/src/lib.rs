@@ -9,6 +9,7 @@ use crate::engine::analyze::{
     extract_edge_chains,
 };
 use crate::engine::bvh::SurfaceBvh;
+use crate::engine::field_quad::{intrinsic_field_quad_remesh, untangle_folded_quads};
 use crate::engine::gpu::{self, HardwareInfo};
 use crate::engine::heal::{heal_scan_mesh, HealOptions};
 use crate::engine::io::{load_mesh_with_pbr, load_texture_image, save_mesh_with_pbr};
@@ -22,7 +23,8 @@ use crate::engine::remesh::{
     smooth_and_project_stroke, snap_and_pin_mesh_to_guides, snap_mesh_to_guides, solid_wrap_remesh,
 };
 use crate::engine::shapes::{
-    analyze_mesh_shapes, project_shape_preview_to_full_mesh, MeshStyle, ShapeAnalysis, ShapeSummary,
+    analyze_mesh_shapes, analyze_mesh_shapes_with_detail, flatten_small_bumps_universal,
+    project_shape_preview_to_full_mesh, MeshStyle, ShapeAnalysis, ShapeSummary,
 };
 use crate::engine::uv::{
     auto_unwrap_smart_uvs, bake_pbr_maps, transfer_uvs_from_bvh, PbrBakeOptions,
@@ -232,6 +234,8 @@ struct HeatmapParams {
     organic_sensitivity: f32,
     ribbon_width: f32,
     patch_angle: f32,
+    #[serde(default)]
+    detail_threshold: f32,
 }
 
 fn default_min_detail() -> f32 {
@@ -264,6 +268,8 @@ struct RemeshParams {
     min_detail_level: f32,
     #[serde(default)]
     min_max_faces: Option<usize>,
+    #[serde(default)]
+    detail_threshold: f32,
     #[serde(default = "default_texture_mode")]
     texture_mode: String, // "reuse" | "bake" | "none"
     #[serde(default = "default_bake_res")]
@@ -558,7 +564,10 @@ async fn compute_heatmap_preview(
     };
 
     let binary = tauri::async_runtime::spawn_blocking(move || {
-        if params.method == "smart_auto" || params.method == "minimum_auto" {
+        if params.method == "smart_auto"
+            || params.method == "minimum_auto"
+            || params.method == "intrinsic_flow"
+        {
             let proxy: Arc<PolyMesh> = {
                 let g = analyze_slot.lock().unwrap();
                 g.as_ref()
@@ -571,7 +580,7 @@ async fn compute_heatmap_preview(
                         }
                     })
             };
-            let analysis = analyze_mesh_shapes(&proxy, false);
+            let analysis = analyze_mesh_shapes_with_detail(&proxy, false, params.detail_threshold);
             project_shape_preview_to_full_mesh(&mesh, &proxy, &analysis).to_binary()
         } else {
             build_heatmap_preview(
@@ -699,6 +708,7 @@ async fn run_remesh(
 
         let method_label = match params.method.as_str() {
             "smart_auto" => "Smart Auto",
+            "intrinsic_flow" => "Intrinsic Flow",
             "minimum_auto" => "Minimum Auto",
             "adaptive_3to1" => "Adaptive 3-to-1",
             "ribbon_first" => "Ribbon-First",
@@ -762,7 +772,8 @@ async fn run_remesh(
 
         // ALWAYS run unified Shape + Corner analysis so ALL methods benefit from BOTH
         // fitted primitives (planes/cylinders/Auto-OBB) AND sharp corners/bevel ridges!
-        let analysis = analyze_mesh_shapes(feat_src, params.use_symmetry);
+        let analysis =
+            analyze_mesh_shapes_with_detail(feat_src, params.use_symmetry, params.detail_threshold);
         let mut patch_count = analysis.primitives.len();
         let _ = app_handle.emit("shape-analysis-ready", &analysis.summary);
 
@@ -894,6 +905,10 @@ async fn run_remesh(
         };
         let empty_edges: FxHashSet<(u32, u32)> = FxHashSet::default();
 
+        let want_intrinsic_field =
+            params.method == "intrinsic_flow" || params.solver == "intrinsic_field";
+        let mut used_intrinsic_field = false;
+
         let (mut quad_mesh, solver_used, mut refined_count) = if params.method == "minimum_auto" {
             let sa = smart_analysis.as_ref().unwrap();
             let eff_detail = if params.draft_mode {
@@ -932,6 +947,66 @@ async fn run_remesh(
                 format!("Minimum Auto · {}", sa.summary.style_label)
             };
             (rep.mesh, label, rep.refined_quads)
+        } else if want_intrinsic_field && params.solver != "solid_wrap" {
+            let sa = smart_analysis.as_ref().unwrap();
+            emit_progress(
+                &app_handle,
+                t0,
+                0.50,
+                3,
+                total_steps,
+                "Intrinsic Flow: solving shape/circle/curve 4-RoSy cross-field & quad lattice...",
+            );
+            match intrinsic_field_quad_remesh(
+                work_ref,
+                &src_bvh,
+                sa,
+                &feature_polylines,
+                target_faces,
+                params.use_symmetry,
+                &cancel,
+            ) {
+                Ok(m) if m.faces.len() >= 24 => {
+                    used_intrinsic_field = true;
+                    (
+                        m,
+                        format!("Intrinsic Flow · {}", sa.summary.style_label),
+                        0,
+                    )
+                }
+                Ok(_) | Err(_) if !cancel.load(Ordering::Relaxed) => {
+                    emit_progress(
+                        &app_handle,
+                        t0,
+                        0.60,
+                        3,
+                        total_steps,
+                        "Non-manifold scan detected: engaging Parallel Surface Nets fallback...",
+                    );
+                    let m = field_aligned_quad_remesh(
+                        work_ref,
+                        &src_bvh,
+                        base_faces,
+                        &empty_edges,
+                        &feature_polylines,
+                        ribbon_weight,
+                        params.use_symmetry,
+                        keep_borders,
+                        align_frame,
+                        hard_surface_mode,
+                        "field_aligned",
+                        Some(work_open_e == 0),
+                        &cancel,
+                    )?;
+                    (
+                        m,
+                        format!("{} (Surface Nets Fallback)", style_tag),
+                        0,
+                    )
+                }
+                Err(e) => return Err(e),
+                Ok(m) => (m, format!("Intrinsic Flow · {}", sa.summary.style_label), 0),
+            }
         } else if params.solver == "solid_wrap" {
             let m = solid_wrap_remesh(&src_mesh, &src_bvh, base_faces, params.use_symmetry, &cancel)?;
             (m, format!("{} (Solid-Wrap)", style_tag), 0)
@@ -985,8 +1060,8 @@ async fn run_remesh(
                 && crate::engine::direct_quad::has_sharp_cad_features(work_ref));
         let mut pillow_seam_mask: Option<Vec<bool>> = None;
 
-        if params.method == "minimum_auto" {
-            // Already ran error-driven adaptive growth + flat-strip collapsing in Step 3!
+        if params.method == "minimum_auto" || used_intrinsic_field {
+            // Already ran complete error-driven or intrinsic 4-RoSy field quadrangulation in Step 3!
         } else if params.method == "smart_auto" {
             let is_hard_surface = matches!(
                 smart_analysis.as_ref().map(|a| a.style),
@@ -1288,7 +1363,11 @@ async fn run_remesh(
             total_steps,
             "Applying live surface relax & detail projection...",
         );
-        if params.method != "minimum_auto" && params.relax_iterations > 0 && params.relax_factor > 0.0 {
+        if params.method != "minimum_auto"
+            && !used_intrinsic_field
+            && params.relax_iterations > 0
+            && params.relax_factor > 0.0
+        {
             relax_and_project_mesh(
                 &mut quad_mesh,
                 &src_bvh,
@@ -1298,15 +1377,37 @@ async fn run_remesh(
                 guide_pinned.as_deref(),
             );
         }
-        // Detail projection snaps final vertices cleanly onto the highest-res reference surface
-        // (for Minimum Auto in Pass 2+, project onto the clean working base to preserve zero-waste flats,
-        // while PBR baking & UVs always sample the original highest-res scan!)
+        // Detail projection snaps final vertices cleanly onto the highest-res reference surface.
+        // When `detail_threshold > 0`, flatten small bumps/stamps/speckles universally onto
+        // analytical macro shapes & smooth bilateral surfaces instead of re-snapping onto bumps
+        // (while Step 6 PBR Baking STILL bakes full micro-detail from `bake_bvh` into the Normal map!).
         let detail_bvh = if params.method == "minimum_auto" {
             &src_bvh
         } else {
             &bake_bvh
         };
-        if params.detail_projection {
+        if params.detail_threshold > 0.01 {
+            if let Some(sa) = &smart_analysis {
+                emit_progress(
+                    &app_handle,
+                    t0,
+                    0.93,
+                    5,
+                    total_steps,
+                    format!(
+                        "Flattening small bumps below {}% detail threshold...",
+                        (params.detail_threshold * 100.0).round() as u32
+                    ),
+                );
+                flatten_small_bumps_universal(
+                    &mut quad_mesh,
+                    sa,
+                    params.detail_threshold,
+                    guide_pinned.as_deref(),
+                );
+                untangle_folded_quads(&mut quad_mesh, detail_bvh, 12);
+            }
+        } else if params.detail_projection {
             project_onto_bvh(&mut quad_mesh, detail_bvh);
         }
         let micro_lvls = params.micro_detail_levels.min(2);
